@@ -109,9 +109,9 @@ def multipage_tiff(tmp_path):
 def multisheet_xlsx(tmp_path):
     p = tmp_path / "multi.xlsx"
     with pd.ExcelWriter(p) as w:
-        pd.DataFrame({"invoice_no": ["INV-1", "INV-2"], "total": [10.5, 20.0]}).to_excel(w, "Invoices", index=False)
-        pd.DataFrame({"supplier": ["Acme"], "country": ["BD"]}).to_excel(w, "Suppliers", index=False)
-        pd.DataFrame().to_excel(w, "Empty", index=False)
+        pd.DataFrame({"invoice_no": ["INV-1", "INV-2"], "total": [10.5, 20.0]}).to_excel(w, sheet_name="Invoices", index=False)
+        pd.DataFrame({"supplier": ["Acme"], "country": ["BD"]}).to_excel(w, sheet_name="Suppliers", index=False)
+        pd.DataFrame().to_excel(w, sheet_name="Empty", index=False)
     return str(p)
 
 
