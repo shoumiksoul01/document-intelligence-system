@@ -117,7 +117,7 @@ Likely first-run failure points to check first:
 3. The `google-genai` call shape in `llm.py` and the model name in `.env` (`GEMINI_MODEL`); the key format may differ.
 4. `repo.search_invoices` SQL (DISTINCT + joins) and `GET /invoices` parameters.
 5. CORS: frontend origin `http://localhost:5173`, set via `CORS_ORIGINS`.
-6. `api.py`-style sync DB calls inside `async def upload_documents` block the event loop; fine for the assessment, note it.
+6. Sync DB calls inside `async def upload_documents` (main.py) block the event loop; fine for the assessment, note it.
 7. `docker-compose.yml` mounts `schema.sql` into the Postgres init directory; it only runs on an empty volume (`docker compose down -v` to re-run it).
 
 ## 7. Known weaknesses (be honest about them in the report)
