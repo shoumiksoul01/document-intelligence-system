@@ -1,0 +1,229 @@
+"""REST API. Heavy work (OCR, LLM, embeddings) runs in Celery workers, never in a request."""
+import hashlib
+import hmac
+import mimetypes
+import os
+import uuid
+from datetime import date
+from decimal import Decimal
+from typing import List, Optional
+
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from app.core.config import settings
+from app.db import repo
+from app.extraction.extractor import InvoiceResult, LineItem
+from app.extraction.normalize import normalize_currency, parse_amount, parse_date, parse_quantity
+from app.processing.detect import detect_file_type
+from app.processing.types import ProcessingError
+from app.validation.rules import review_status, validate_invoice
+
+app = FastAPI(title="Document Intelligence API", version="1.0")
+app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","),
+                   allow_methods=["*"], allow_headers=["*"])
+
+
+def require_key(x_api_key: str = Header(default="")):
+    if not hmac.compare_digest(x_api_key.encode(), settings.api_key.encode()):
+        raise HTTPException(401, "Invalid or missing API key")
+
+
+def enqueue(doc_id: int):
+    from app.worker import process_document_task
+    process_document_task.delay(doc_id)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+# ---------------------------------------------------------------- uploads
+@app.post("/documents", status_code=202, dependencies=[Depends(require_key)])
+async def upload_documents(files: List[UploadFile] = File(...)):
+    """Accept several files at once. Each one is checked, stored and queued independently."""
+    os.makedirs(settings.storage_dir, exist_ok=True)
+    limit = settings.max_upload_mb * 1024 * 1024
+    accepted, rejected = [], []
+    for f in files:
+        name = os.path.basename(f.filename or "unnamed")
+        ext = os.path.splitext(name)[1].lower()
+        stored = os.path.join(settings.storage_dir, f"{uuid.uuid4().hex}{ext}")   # never trust the client's name
+        h, size = hashlib.sha256(), 0
+        try:
+            with open(stored, "wb") as out:
+                while chunk := await f.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > limit:
+                        raise ValueError(f"File larger than {settings.max_upload_mb} MB")
+                    h.update(chunk)
+                    out.write(chunk)
+            file_type = detect_file_type(stored)
+        except (ValueError, ProcessingError) as e:
+            if os.path.exists(stored):
+                os.remove(stored)
+            rejected.append({"filename": name, "error": str(e)})
+            continue
+        dup = repo.find_by_hash(h.hexdigest())
+        doc = repo.create_document(name, stored, file_type, mimetypes.guess_type(name)[0], size, h.hexdigest())
+        repo.add_event(doc["id"], "upload", "ok", detail=f"{size} bytes")
+        enqueue(doc["id"])
+        accepted.append({"id": doc["id"], "filename": name, "file_type": file_type,
+                         "duplicate_of_document": dup["id"] if dup else None})
+    if not accepted and rejected:
+        raise HTTPException(400, {"rejected": rejected})
+    return {"accepted": accepted, "rejected": rejected}
+
+
+# ---------------------------------------------------------------- documents
+@app.get("/documents", dependencies=[Depends(require_key)])
+def list_documents(status: Optional[str] = None, limit: int = Query(50, le=200), offset: int = 0):
+    return repo.list_documents(status, limit, offset)
+
+
+@app.get("/documents/{doc_id}", dependencies=[Depends(require_key)])
+def document_status(doc_id: int):
+    doc = repo.get_document(doc_id)
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    doc.pop("stored_path", None)
+    total = doc.get("page_count") or 0
+    doc["progress"] = round(doc["pages_done"] / total, 3) if total else (1.0 if doc["status"] in ("done", "needs_review") else 0.0)
+    doc["events"] = repo.get_events(doc_id)
+    return doc
+
+
+@app.get("/documents/{doc_id}/pages", dependencies=[Depends(require_key)])
+def document_pages(doc_id: int):
+    if not repo.get_document(doc_id):
+        raise HTTPException(404, "Document not found")
+    return repo.get_pages(doc_id)
+
+
+@app.get("/documents/{doc_id}/invoices", dependencies=[Depends(require_key)])
+def document_invoices(doc_id: int):
+    if not repo.get_document(doc_id):
+        raise HTTPException(404, "Document not found")
+    return repo.invoices_for_document(doc_id)
+
+
+@app.post("/documents/{doc_id}/reprocess", status_code=202, dependencies=[Depends(require_key)])
+def reprocess(doc_id: int):
+    doc = repo.get_document(doc_id)
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    if doc["status"] in ("queued", "processing"):
+        raise HTTPException(409, "Document is already being processed")
+    repo.set_status(doc_id, "queued", pages_done=0)
+    repo.add_event(doc_id, "reprocess", "ok", detail=f"previous status: {doc['status']}")
+    enqueue(doc_id)
+    return {"id": doc_id, "status": "queued"}
+
+
+@app.post("/documents/reprocess-failed", status_code=202, dependencies=[Depends(require_key)])
+def reprocess_all_failed():
+    ids = []
+    for doc in repo.list_documents("failed", limit=200):
+        repo.set_status(doc["id"], "queued", pages_done=0)
+        enqueue(doc["id"])
+        ids.append(doc["id"])
+    return {"queued": ids}
+
+
+# ---------------------------------------------------------------- invoices
+@app.get("/invoices", dependencies=[Depends(require_key)])
+def search_invoices(q: Optional[str] = None, supplier: Optional[str] = None, status: Optional[str] = None,
+                    date_from: Optional[date] = None, date_to: Optional[date] = None,
+                    min_total: Optional[Decimal] = None, max_total: Optional[Decimal] = None,
+                    has_errors: Optional[bool] = None, limit: int = Query(50, le=200), offset: int = 0):
+    return repo.search_invoices(q, supplier, status, date_from, date_to, min_total, max_total, has_errors, limit, offset)
+
+
+@app.get("/invoices/{inv_id}", dependencies=[Depends(require_key)])
+def get_invoice(inv_id: int):
+    inv = repo.get_invoice(inv_id)
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    return inv
+
+
+class LineItemIn(BaseModel):
+    description: Optional[str] = None
+    quantity: Optional[str] = None
+    unit_price: Optional[str] = None
+    amount: Optional[str] = None
+
+
+class InvoicePatch(BaseModel):
+    invoice_number: Optional[str] = None
+    invoice_date: Optional[str] = None
+    supplier_name: Optional[str] = None
+    customer_name: Optional[str] = None
+    subtotal: Optional[str] = None
+    tax: Optional[str] = None
+    total: Optional[str] = None
+    currency: Optional[str] = None
+    line_items: Optional[List[LineItemIn]] = None
+
+
+def _parse_field(name: str, raw):
+    if raw is None or str(raw).strip() == "":
+        return None
+    if name in ("subtotal", "tax", "total"):
+        v = parse_amount(raw)
+    elif name == "invoice_date":
+        v = parse_date(raw)[0]
+    elif name == "currency":
+        v = normalize_currency(raw)
+    else:
+        v = str(raw).strip()
+    if v is None:
+        raise HTTPException(422, f"Invalid value for {name}: {raw!r}")
+    return v
+
+
+@app.patch("/invoices/{inv_id}", dependencies=[Depends(require_key)])
+def correct_invoice(inv_id: int, patch: InvoicePatch):
+    """Manual correction. Every change is logged, then validation runs again on the corrected data."""
+    inv = repo.get_invoice(inv_id)
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    changes = {f: _parse_field(f, getattr(patch, f)) for f in repo.EDITABLE if f in patch.model_fields_set}
+    new_items = None
+    if patch.line_items is not None:
+        new_items = [LineItem(li.description, parse_quantity(li.quantity), parse_amount(li.unit_price), parse_amount(li.amount))
+                     for li in patch.line_items]
+
+    merged = InvoiceResult(inv["start_page"] or 1, inv["end_page"] or 1)
+    for f in repo.EDITABLE:
+        setattr(merged, f, changes[f] if f in changes else inv[f])
+    merged.line_items = new_items if new_items is not None else [
+        LineItem(li["description"], li["quantity"], li["unit_price"], li["amount"]) for li in inv["line_items"]]
+    # A person has checked these values, so old model confidence/warnings no longer apply.
+    existing = [e for e in repo.existing_for_duplicates(inv["document_id"]) if e["id"] != inv_id]
+    issues = validate_invoice(merged, existing)
+    status = "corrected" if not issues else "needs_review"
+    repo.apply_correction(inv_id, changes, new_items, issues, status)
+    return repo.get_invoice(inv_id)
+
+
+@app.post("/invoices/{inv_id}/approve", dependencies=[Depends(require_key)])
+def approve_invoice(inv_id: int):
+    if not repo.get_invoice(inv_id):
+        raise HTTPException(404, "Invoice not found")
+    repo.set_review_status(inv_id, "ok")
+    return repo.get_invoice(inv_id)
+
+
+# ---------------------------------------------------------------- search & stats
+@app.get("/search/semantic", dependencies=[Depends(require_key)])
+def semantic_search(q: str = Query(..., min_length=2), limit: int = Query(10, le=50)):
+    from app.extraction.embeddings import embed
+    return repo.semantic_search(embed([q])[0], limit)
+
+
+@app.get("/stats", dependencies=[Depends(require_key)])
+def stats():
+    return repo.stats()
