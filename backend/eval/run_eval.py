@@ -1,0 +1,291 @@
+"""Evaluation harness. Every number in the report comes from running this script.
+
+    python -m eval.generate_dataset --n 60 --out ../data/generated
+    python -m eval.run_eval ocr        --data ../data/generated        # no API key needed
+    python -m eval.run_eval validation --data ../data/generated        # no API key needed
+    python -m eval.run_eval full       --data ../data/generated        # needs GEMINI_API_KEY
+    python -m eval.run_eval report                                     # writes ../docs/EVALUATION.md
+"""
+import argparse
+import copy
+import json
+import os
+import random
+import statistics
+import time
+from collections import defaultdict
+from datetime import date
+from decimal import Decimal
+
+from app.extraction.extractor import InvoiceResult, LineItem, extract_document
+from app.extraction.normalize import norm_text, numbers_in_text
+from app.processing.pipeline import process_file
+from app.validation.rules import validate_invoice
+
+RESULTS_DIR = os.path.join(os.path.dirname(__file__), "results")
+FIELDS = ["invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency"]
+AMOUNTS = {"subtotal", "tax", "total"}
+
+
+def variant(rel: str) -> str:
+    return rel.split("/")[0]
+
+
+def pct(x, n):
+    return round(100 * x / n, 1) if n else 0.0
+
+
+def timing(ms: list) -> dict:
+    if not ms:
+        return {}
+    s = sorted(ms)
+    return {"mean_s": round(statistics.mean(s) / 1000, 2), "p50_s": round(s[len(s) // 2] / 1000, 2),
+            "p95_s": round(s[min(len(s) - 1, int(len(s) * 0.95))] / 1000, 2), "total_s": round(sum(s) / 1000, 1)}
+
+
+def load(data):
+    with open(os.path.join(data, "labels.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save(name, payload):
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    with open(os.path.join(RESULTS_DIR, f"{name}.json"), "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=1)
+
+
+# ---------------------------------------------------------------- OCR / parsing only
+def run_ocr(data, limit=None):
+    labels = load(data)
+    per_variant = defaultdict(lambda: {"files": 0, "ok": 0, "failed": 0, "ms": [], "recall_hits": 0, "recall_total": 0, "ocr_conf": []})
+    errors = []
+    for rel, truth in list(labels.items())[:limit]:
+        v = per_variant[variant(rel)]
+        v["files"] += 1
+        t = time.perf_counter()
+        try:
+            doc = process_file(os.path.join(data, rel))
+        except Exception as e:
+            v["failed"] += 1
+            errors.append({"file": rel, "error": str(e)})
+            continue
+        v["ms"].append((time.perf_counter() - t) * 1000)
+        v["ok"] += 1
+        text, tnorm, nums = doc.full_text, norm_text(doc.full_text), numbers_in_text(doc.full_text)
+        v["ocr_conf"] += [p.ocr_confidence for p in doc.pages if p.ocr_confidence is not None]
+        checks = [norm_text(truth["invoice_number"]) in tnorm, norm_text(truth["supplier_name"]) in tnorm,
+                  norm_text(truth["customer_name"]) in tnorm, Decimal(truth["total"]) in nums,
+                  Decimal(truth["subtotal"]) in nums]
+        v["recall_hits"] += sum(checks)
+        v["recall_total"] += len(checks)
+    out = {"mode": "ocr", "variants": {}, "errors": errors}
+    for name, v in per_variant.items():
+        out["variants"][name] = {"files": v["files"], "success_rate_pct": pct(v["ok"], v["files"]),
+                                 "failure_rate_pct": pct(v["failed"], v["files"]),
+                                 "key_value_recall_pct": pct(v["recall_hits"], v["recall_total"]),
+                                 "mean_ocr_confidence": round(statistics.mean(v["ocr_conf"]), 1) if v["ocr_conf"] else None,
+                                 "time": timing(v["ms"])}
+    save("ocr", out)
+    return out
+
+
+# ---------------------------------------------------------------- full pipeline (needs the LLM)
+def same(field, pred, truth):
+    if pred is None:
+        return False
+    if field in AMOUNTS:
+        return abs(Decimal(str(pred)) - Decimal(truth)) < Decimal("0.005")
+    if field == "invoice_date":
+        return pred.isoformat() == truth
+    if field in ("invoice_number", "supplier_name", "customer_name"):
+        return norm_text(str(pred)) == norm_text(truth)
+    return str(pred).upper() == truth.upper()
+
+
+def line_item_counts(pred_items, truth_items):
+    """Strict match: description and amount must both be right. Returns (tp, n_pred, n_truth)."""
+    remaining, tp = list(truth_items), 0
+    for p in pred_items:
+        for t in remaining:
+            if p.amount is not None and p.description and abs(p.amount - Decimal(t["amount"])) < Decimal("0.005") \
+                    and norm_text(p.description) == norm_text(t["description"]):
+                tp += 1
+                remaining.remove(t)
+                break
+    return tp, len(pred_items), len(truth_items)
+
+
+def run_full(data, limit=None, sleep=4.0, llm=None):
+    if llm is None:
+        from app.extraction.llm import GeminiClient
+        llm = GeminiClient()
+    labels = load(data)
+    agg = defaultdict(lambda: {"files": 0, "ok": 0, "failed": 0, "ms": [], "fields": defaultdict(int),
+                               "tp": 0, "np": 0, "nt": 0, "flagged": 0, "flagged_wrong": 0, "wrong": 0})
+    errors = []
+    for rel, truth in list(labels.items())[:limit]:
+        a = agg[variant(rel)]
+        a["files"] += 1
+        t = time.perf_counter()
+        try:
+            doc = process_file(os.path.join(data, rel))
+            results = extract_document([(p.page_number, p.text) for p in doc.pages], llm)
+            if not results:
+                raise RuntimeError("no invoice extracted")
+        except Exception as e:
+            a["failed"] += 1
+            errors.append({"file": rel, "error": f"{type(e).__name__}: {e}"})
+            time.sleep(sleep)
+            continue
+        a["ms"].append((time.perf_counter() - t) * 1000)
+        a["ok"] += 1
+        r = results[0]
+        correct = {f: same(f, getattr(r, f), truth[f]) for f in FIELDS}
+        for f, ok in correct.items():
+            a["fields"][f] += ok
+        tp, npred, ntruth = line_item_counts(r.line_items, truth["line_items"])
+        a["tp"] += tp; a["np"] += npred; a["nt"] += ntruth
+        issues = validate_invoice(r)
+        flagged = any(i.severity == "error" or i.rule in ("low_confidence", "extraction_warning") for i in issues)
+        wrong = not all(correct.values())
+        a["flagged"] += flagged
+        a["wrong"] += wrong
+        a["flagged_wrong"] += flagged and wrong
+        time.sleep(sleep)
+    out = {"mode": "full", "model": getattr(llm, "model", "custom"), "variants": {}, "errors": errors}
+    for name, a in agg.items():
+        n = a["ok"]
+        prec, rec = (a["tp"] / a["np"] if a["np"] else 0), (a["tp"] / a["nt"] if a["nt"] else 0)
+        out["variants"][name] = {
+            "files": a["files"], "success_rate_pct": pct(a["ok"], a["files"]), "failure_rate_pct": pct(a["failed"], a["files"]),
+            "field_accuracy_pct": {f: pct(a["fields"][f], n) for f in FIELDS},
+            "overall_field_accuracy_pct": pct(sum(a["fields"].values()), n * len(FIELDS)),
+            "line_item_precision_pct": round(100 * prec, 1), "line_item_recall_pct": round(100 * rec, 1),
+            "line_item_f1_pct": round(100 * 2 * prec * rec / (prec + rec), 1) if prec + rec else 0.0,
+            "invoices_with_any_wrong_field": a["wrong"],
+            "wrong_invoices_sent_to_review_pct": pct(a["flagged_wrong"], a["wrong"]),
+            "time": timing(a["ms"]),
+        }
+    save("full", out)
+    return out
+
+
+# ---------------------------------------------------------------- validation rules
+def truth_to_result(t) -> InvoiceResult:
+    r = InvoiceResult(1, 1)
+    r.invoice_number, r.invoice_date = t["invoice_number"], date.fromisoformat(t["invoice_date"])
+    r.supplier_name, r.customer_name, r.currency = t["supplier_name"], t["customer_name"], t["currency"]
+    r.subtotal, r.tax, r.total = Decimal(t["subtotal"]), Decimal(t["tax"]), Decimal(t["total"])
+    r.line_items = [LineItem(li["description"], Decimal(li["quantity"]), Decimal(li["unit_price"]), Decimal(li["amount"])) for li in t["line_items"]]
+    return r
+
+
+def run_validation(data, seed=7):
+    rng = random.Random(seed)
+    truths = list({json.dumps(t, sort_keys=True): t for t in load(data).values()}.values())
+    today = date(2026, 12, 2)
+
+    def plant_total(r): r.total += Decimal(rng.randint(1, 500)); return "total_mismatch"
+    def plant_subtotal(r):
+        d = Decimal(rng.randint(1, 500)); r.subtotal += d; r.total += d; return "subtotal_mismatch"
+    def plant_line(r): r.line_items[0].amount += Decimal(rng.randint(1, 50)); return "line_item_mismatch"
+    def plant_missing_number(r): r.invoice_number = None; return "missing_field"
+    def plant_missing_total(r): r.total = None; return "missing_field"
+    def plant_negative(r): r.tax = -abs(r.tax) - Decimal("1"); return "negative_amount"
+    plants = {"wrong total": plant_total, "wrong subtotal vs line items": plant_subtotal, "wrong line amount": plant_line,
+              "missing invoice number": plant_missing_number, "missing total": plant_missing_total, "negative tax": plant_negative}
+
+    out = {"mode": "validation", "invoices": len(truths), "clean_false_positive_pct": None, "planted": {}}
+    fp = sum(1 for t in truths if validate_invoice(truth_to_result(t), today=today))
+    out["clean_false_positive_pct"] = pct(fp, len(truths))
+    for name, fn in plants.items():
+        hit = 0
+        for t in truths:
+            r = truth_to_result(t)
+            expected = fn(r)
+            hit += any(i.rule == expected for i in validate_invoice(r, today=today))
+        out["planted"][name] = pct(hit, len(truths))
+    dup_exact = dup_near = 0
+    for i, t in enumerate(truths):
+        existing = [{"id": 1, "invoice_number": t["invoice_number"].lower(), "supplier_name": t["supplier_name"].upper(),
+                     "total": Decimal("0"), "invoice_date": None}]
+        dup_exact += any(x.rule == "duplicate_invoice" for x in validate_invoice(truth_to_result(t), existing, today))
+        existing = [{"id": 1, "invoice_number": "OTHER", "supplier_name": t["supplier_name"], "total": Decimal(t["total"]),
+                     "invoice_date": date.fromisoformat(t["invoice_date"])}]
+        dup_near += any(x.rule == "possible_duplicate" for x in validate_invoice(truth_to_result(t), existing, today))
+    out["planted"]["duplicate (same supplier + number)"] = pct(dup_exact, len(truths))
+    out["planted"]["possible duplicate (same supplier, date, total)"] = pct(dup_near, len(truths))
+    save("validation", out)
+    return out
+
+
+# ---------------------------------------------------------------- report
+def write_report(path):
+    def read(name):
+        p = os.path.join(RESULTS_DIR, f"{name}.json")
+        return json.load(open(p, encoding="utf-8")) if os.path.exists(p) else None
+
+    ocr, full, val = read("ocr"), read("full"), read("validation")
+    L = ["# Evaluation report", "",
+         "All numbers below were produced by `python -m eval.run_eval` on a labeled synthetic dataset "
+         "(`python -m eval.generate_dataset`, seed 42). Raw results are in `backend/eval/results/*.json`.", "",
+         "**Limits to keep in mind:** the dataset is synthetic and rendered from two layouts, so real-world invoices "
+         "will be harder. Treat these as a measured baseline, not a guarantee.", ""]
+    if ocr:
+        L += ["## 1. Document processing (text extraction and OCR, no LLM)", "",
+              "| Variant | Files | Success % | Failure % | Key-value recall % | Mean OCR conf. | Mean s/file | p95 s/file |", "|---|---|---|---|---|---|---|---|"]
+        for n, v in ocr["variants"].items():
+            t = v["time"]
+            L.append(f"| {n} | {v['files']} | {v['success_rate_pct']} | {v['failure_rate_pct']} | {v['key_value_recall_pct']} | "
+                     f"{v['mean_ocr_confidence'] or '-'} | {t.get('mean_s', '-')} | {t.get('p95_s', '-')} |")
+        L += ["", "*Key-value recall* = share of ground-truth invoice number, supplier, customer, subtotal and total that appear in the "
+              "extracted text. It measures OCR quality only, not AI extraction.", ""]
+        if ocr["errors"]:
+            L += [f"Failed files: {len(ocr['errors'])} (see results/ocr.json).", ""]
+    if full:
+        L += [f"## 2. End-to-end extraction (model: `{full['model']}`)", "",
+              "| Variant | Files | Success % | Failure % | Field accuracy % | Line-item F1 % | Wrong invoices caught for review % | Mean s/file | p95 s/file |",
+              "|---|---|---|---|---|---|---|---|---|"]
+        for n, v in full["variants"].items():
+            t = v["time"]
+            L.append(f"| {n} | {v['files']} | {v['success_rate_pct']} | {v['failure_rate_pct']} | {v['overall_field_accuracy_pct']} | "
+                     f"{v['line_item_f1_pct']} | {v['wrong_invoices_sent_to_review_pct']} | {t.get('mean_s', '-')} | {t.get('p95_s', '-')} |")
+        L += ["", "### Accuracy per field (%)", "", "| Variant | " + " | ".join(FIELDS) + " |", "|---|" + "---|" * len(FIELDS)]
+        for n, v in full["variants"].items():
+            L.append(f"| {n} | " + " | ".join(str(v["field_accuracy_pct"][f]) for f in FIELDS) + " |")
+        L += ["", "Accuracy is computed over files that were processed successfully. Line items count as correct only when both "
+              "description and amount match. *Wrong invoices caught for review* is the share of invoices with at least one wrong field "
+              "that the validator or the grounding check flagged for a person.", ""]
+        if full["errors"]:
+            L += ["### Failures", ""] + [f"- `{e['file']}`: {e['error']}" for e in full["errors"][:20]] + [""]
+    if val:
+        L += ["## 3. Validation rules", "", f"Run on {val['invoices']} ground-truth invoices. Each error type is planted into a copy of every invoice.", "",
+              f"- False positives on clean invoices: **{val['clean_false_positive_pct']}%**", "", "| Planted problem | Caught % |", "|---|---|"]
+        L += [f"| {k} | {v} |" for k, v in val["planted"].items()] + [
+            "", "These errors are planted on purpose, so this table checks that each rule fires as designed. It does not predict "
+            "how many real-world mistakes the rules will catch.", ""]
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(L))
+    print("wrote", path)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("mode", choices=["ocr", "validation", "full", "report"])
+    ap.add_argument("--data", default="../data/generated")
+    ap.add_argument("--limit", type=int)
+    ap.add_argument("--sleep", type=float, default=4.0, help="seconds between LLM calls (free-tier rate limits)")
+    ap.add_argument("--out", default="../docs/EVALUATION.md")
+    a = ap.parse_args()
+    if a.mode == "ocr":
+        print(json.dumps(run_ocr(a.data, a.limit), indent=1))
+    elif a.mode == "validation":
+        print(json.dumps(run_validation(a.data), indent=1))
+    elif a.mode == "full":
+        print(json.dumps(run_full(a.data, a.limit, a.sleep), indent=1))
+    else:
+        write_report(a.out)
+
+
+if __name__ == "__main__":
+    main()
