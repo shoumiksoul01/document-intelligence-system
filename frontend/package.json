@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "preview": "vite preview --host"
+    "preview": "vite preview --host",
+    "demo": "vite --host --mode demo"
   },
   "dependencies": {
     "react": "^18.3.1",
