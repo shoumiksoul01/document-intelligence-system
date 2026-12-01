@@ -1,6 +1,6 @@
 # CONTEXT.md: handoff for another Claude
 
-Give this file to a new Claude session to continue the project. Read it fully before doing anything. Last updated 2 Dec 2026.
+Give this file to a new Claude session to continue the project. Read it fully before doing anything. Last updated 2 Dec 2026 (about 3:45 AM Asia/Dhaka). Check `git log` for anything newer than this file.
 
 ## 1. What this is
 
@@ -18,8 +18,11 @@ scalability, reliability and security.
 processing pipelines, automated tests and results, evaluation report with measured numbers, recorded walkthrough video,
 AI prompts and AI-use disclosure.
 
-**Deadline:** the assessment email arrived **Tue 1 Dec 2026, 3:16 AM (Asia/Dhaka)** and asks for submission within 5 days, so
-about **Sun 6 Dec 3:00 AM**. Plan to submit on **Sat 5 Dec evening**. Late or incomplete submissions may be disqualified.
+**Deadline:** the assessment email arrived **Tue 1 Dec 2026, 3:16 AM (Asia/Dhaka)** (timestamp from the user's mail client) and asks
+for submission within 5 days, so about **Sun 6 Dec, 3:16 AM**. It is NOT Saturday. The email does not say whether the 5 days are
+calendar days or count from receipt, and Care Guide's weekend is Sat/Sun, so **aim to submit by Fri 4 Dec evening**, with Sat 5 Dec
+as the absolute latest. The user can ask HR (Ishmum Bhuiya, reply on the same thread, keep apply@careguidebd.com) to confirm the exact
+cutoff. Late or incomplete submissions may be disqualified.
 
 **How to submit:** click **Reply All** on the exact assessment email (do not start a new thread) and keep
 `apply@careguidebd.com` in the recipients. Attach or link: portfolio, completed assessment, updated CV (education with
@@ -47,7 +50,10 @@ former HR manager or representative. Personal references are not accepted.
 
 Bengali speaker, fluent in English; short direct messages. Wants hands-on, end-to-end help with exact steps and exact
 commands, one step at a time; waits for "done". Windows 10, VS Code with PowerShell terminal (use PowerShell syntax, e.g.
-`Copy-Item`, not `cp`). Repo cloned at `D:\dis`. Docker Desktop was **not installed yet** as of this writing. The user is a
+`Copy-Item`, not `cp`). Repo cloned at `D:\dis`. **Docker Desktop was NOT installed** as of 3:30 AM on 2 Dec. They were given step-by-step install instructions (check Windows 22H2 build 19045, virtualization on,
+`wsl --install`, install Docker Desktop with WSL2, verify with `docker run hello-world`). They also asked about running without Docker: the native
+route (Python 3.12, Node, Tesseract, Poppler on Windows; PostgreSQL + pgvector + Redis inside WSL Ubuntu; Celery with `--pool=solo`) was explained but is
+untested and more work than Docker, so Docker is still recommended. They want to *see* the interface first: use the demo mode (section 5). The user is a
 beginner with Docker and git, so explain each command and say what output to expect. Typos in commands happen; give
 copy-paste blocks.
 
@@ -84,13 +90,18 @@ backend/app/
   main.py                 FastAPI endpoints
 backend/tests/            conftest.py (fixtures that generate PDFs/images/xlsx/csv), test_processing/extraction/validation/services/api/live_api
 backend/eval/             generate_dataset.py (seeded labeled data), run_eval.py (ocr | validation | full | report)
-frontend/src/             App, Documents (upload + polling), DocumentDetail, InvoiceEditor, ReviewQueue, Search, api.js
+frontend/src/             App, Documents (upload + polling), DocumentDetail, InvoiceEditor, ReviewQueue, Search,
+                          api.js (picks realApi.js or mockApi.js), realApi.js (fetch client), mockApi.js (sample data for demo mode)
 docs/                     ARCHITECTURE.md (Mermaid diagrams, schema, rules), WALKTHROUGH.md (video script)
 .github/workflows/ci.yml  backend tests + frontend build
 README.md, PROMPTS.md, .env.example, docker-compose.yml
 ```
 
 `backend/app/api/` is an empty package left over from the scaffold and can be deleted.
+
+**Demo mode (no backend needed):** `cd frontend && npm install && npm run demo` opens the whole UI with in-memory sample data (any text works as the API key; a yellow
+banner shows it is demo mode). It loads `frontend/.env.demo` (`VITE_MOCK=1`). Use it to preview the interface, check layout and practise the video. The real API is used with `npm run dev`
+or the Docker image. Keep `mockApi.js` in sync if `realApi.js` changes.
 
 ## 6. Status: what has actually been run
 
@@ -109,7 +120,11 @@ Work was done in a cloud sandbox with **no Docker, Postgres, Redis, FastAPI or n
 | CI workflow | Written, never run. Check the GitHub Actions tab |
 | Docker images | **Never built** |
 
-Test status in the sandbox: `46 passed, 2 skipped`.
+Test status in the sandbox: `46 passed, 2 skipped` (the skipped files need fastapi/httpx).
+
+**First GitHub Actions run (user pasted the log):** `58 passed, 5 skipped, 3 errors`. So `test_api.py` (12 tests, fake repository) **ran and passed in CI**; the 5 skipped
+are the live tests; the 3 errors were a test-fixture bug (newer pandas needs `sheet_name=` as a keyword in `to_excel`), fixed in commit "Fix test fixture for newer pandas". The next CI run should be
+green; confirm in the Actions tab. `repo.py` (real SQL), the worker and Gemini are still untested against real services.
 
 Likely first-run failure points to check first:
 1. pgvector with psycopg: `repo.save_chunks` and `semantic_search` pass Python lists to a `vector` column (`register_vector` is used). If it errors, wrap with `pgvector.Vector` or numpy arrays.
@@ -142,6 +157,11 @@ User-side (needs their PC; the sandbox cannot do these):
 8. Edit the disclosure paragraph in `PROMPTS.md` to say exactly what they did. Reply All to the assessment email with everything.
 
 Claude-side:
+0. **Highest value, needs no Docker on the user's PC:** add a CI job with GitHub service containers (`pgvector/pgvector:pg16`, `redis:7`) and a `tests/test_db_integration.py`
+   (skipped unless `DATABASE_URL` and `ALLOW_DB_RESET=1` are set) that applies `schema.sql`, runs `services.process_document` with the real `repo`, a fake LLM and a deterministic fake
+   embedder (bag-of-words hashed to 384 dims), and exercises keyword search, `semantic_search`, corrections, duplicates, reprocess, cascade delete, plus an API test through `TestClient` with `enqueue`
+   patched to run synchronously. This would validate `repo.py` and `schema.sql` before the user ever runs Docker. (The earlier sandbox has Postgres 16 server binaries and `pg_ctlcluster` but no pgvector extension and no psycopg, and no
+   network for pip, so it cannot run this itself.)
 1. Fix first-run bugs. 2. Write the failure analysis section after seeing real eval output (`docs/EVALUATION.md` is generated; add a short hand-written analysis below the generated tables, or extend `write_report`). 3. Check the CI run and fix. 4. Optional: the Excel cross-verification bonus; improve OCR for ৳; load-test with many files; add rate limiting.
 
 ## 9. Useful commands
@@ -158,3 +178,9 @@ docker compose logs -f worker
 docker compose down -v                    # wipe database
 docker compose up --scale worker=4
 ```
+
+## 10. Interview and explanation notes (the user may be asked about this project)
+
+Be ready to explain, in plain words: why FastAPI/Python instead of NestJS; why Celery workers and page-by-page processing for 1000-page PDFs; why pgvector in the same Postgres; the grounding check
+(values must appear in the document text, otherwise removed and flagged, so the system never keeps invented values); why `Decimal` and a 2-cent tolerance; how the review queue works; the measured
+results and the honest failures (the ৳ OCR problem); and what was AI-assisted (see `PROMPTS.md`). The user must be able to describe and defend every part of the code they submit.
