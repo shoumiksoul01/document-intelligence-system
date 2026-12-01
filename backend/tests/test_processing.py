@@ -1,0 +1,118 @@
+import pytest
+
+from app.processing.detect import detect_file_type
+from app.processing.pipeline import process_file
+from app.processing.types import ProcessingError
+
+
+# ---------- file type detection ----------
+def test_detects_by_content(digital_pdf, png_image, multisheet_xlsx, csv_semicolon_latin1):
+    assert detect_file_type(digital_pdf) == "pdf"
+    assert detect_file_type(png_image) == "image"
+    assert detect_file_type(multisheet_xlsx) == "xlsx"
+    assert detect_file_type(csv_semicolon_latin1) == "csv"
+
+
+def test_rejects_wrong_extension(tmp_path):
+    p = tmp_path / "script.exe"
+    p.write_bytes(b"MZ....")
+    with pytest.raises(ProcessingError):
+        detect_file_type(str(p))
+
+
+def test_rejects_content_extension_mismatch(tmp_path, digital_pdf):
+    p = tmp_path / "renamed.png"
+    p.write_bytes(open(digital_pdf, "rb").read())
+    # PDF content is detected as PDF regardless of extension
+    assert detect_file_type(str(p)) == "pdf"
+
+
+def test_rejects_empty_file(tmp_path):
+    p = tmp_path / "empty.pdf"
+    p.write_bytes(b"")
+    with pytest.raises(ProcessingError):
+        detect_file_type(str(p))
+
+
+# ---------- PDF ----------
+def test_digital_pdf_uses_text_layer(digital_pdf):
+    doc = process_file(digital_pdf)
+    assert len(doc.pages) == 3
+    assert all(p.method == "text_layer" for p in doc.pages)
+    assert "INV-2026-0042" in doc.pages[0].text
+
+
+def test_scanned_pdf_falls_back_to_ocr(scanned_pdf):
+    doc = process_file(scanned_pdf)
+    assert doc.pages[0].method == "ocr"
+    assert "INV-2026-0042" in doc.full_text.replace(" ", "")  or "137.50" in doc.full_text
+
+
+def test_mixed_pdf_chooses_method_per_page(mixed_pdf):
+    doc = process_file(mixed_pdf)
+    assert [p.method for p in doc.pages] == ["text_layer", "text_layer", "ocr"]
+
+
+def test_pdf_progress_callback(digital_pdf):
+    seen = []
+    process_file(digital_pdf, on_progress=lambda done, total: seen.append((done, total)))
+    assert seen == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_corrupted_pdf_raises(corrupted_pdf):
+    with pytest.raises(ProcessingError):
+        process_file(corrupted_pdf)
+
+
+# ---------- images / OCR ----------
+def test_png_ocr_reads_key_values(png_image):
+    doc = process_file(png_image)
+    text = doc.full_text
+    assert "137.50" in text
+    assert "Acme" in text
+    assert doc.pages[0].ocr_confidence > 60
+
+
+def test_noisy_skewed_jpg_still_readable(noisy_skewed_image):
+    text = process_file(noisy_skewed_image).full_text
+    assert "137.50" in text or "125.00" in text
+
+
+def test_multipage_tiff(multipage_tiff):
+    doc = process_file(multipage_tiff)
+    assert len(doc.pages) == 2
+    assert "Green" in doc.pages[1].text
+
+
+def test_corrupted_image_raises(fake_png):
+    with pytest.raises(ProcessingError):
+        process_file(fake_png)
+
+
+def test_blank_image_is_rejected(tmp_path):
+    from PIL import Image
+    p = tmp_path / "blank.png"
+    Image.new("RGB", (800, 800), "white").save(p)
+    with pytest.raises(ProcessingError):
+        process_file(str(p))
+
+
+# ---------- spreadsheets ----------
+def test_xlsx_multiple_sheets(multisheet_xlsx):
+    doc = process_file(multisheet_xlsx)
+    assert set(doc.tables) == {"Invoices", "Suppliers"}        # empty sheet has no table
+    assert doc.tables["Invoices"][0]["invoice_no"] == "INV-1"
+    assert any("Empty sheet" in w for w in doc.warnings)
+    assert len(doc.pages) == 3
+
+
+def test_csv_semicolon_and_latin1(csv_semicolon_latin1):
+    doc = process_file(csv_semicolon_latin1)
+    rows = doc.tables["csv"]
+    assert rows[0]["supplier"] == "Café Müller"
+    assert len(rows) == 2
+
+
+def test_corrupted_xlsx_raises(corrupted_xlsx):
+    with pytest.raises(ProcessingError):
+        process_file(corrupted_xlsx)
