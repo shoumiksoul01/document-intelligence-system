@@ -1,0 +1,46 @@
+const BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+
+export const getKey = () => sessionStorage.getItem('apiKey') || ''
+export const setKey = (k) => sessionStorage.setItem('apiKey', k)
+
+async function req(path, opts = {}) {
+  const res = await fetch(BASE + path, {
+    ...opts,
+    headers: { 'X-API-Key': getKey(), ...(opts.headers || {}) },
+  })
+  if (!res.ok) {
+    let msg = res.statusText
+    try {
+      const j = await res.json()
+      msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)
+    } catch (_) { /* keep statusText */ }
+    throw new Error(`${res.status}: ${msg}`)
+  }
+  return res.json()
+}
+
+const qs = (params) => {
+  const p = new URLSearchParams()
+  Object.entries(params).forEach(([k, v]) => { if (v !== '' && v != null) p.set(k, v) })
+  const s = p.toString()
+  return s ? `?${s}` : ''
+}
+
+export const uploadFiles = (files) => {
+  const fd = new FormData()
+  files.forEach((f) => fd.append('files', f))
+  return req('/documents', { method: 'POST', body: fd })
+}
+export const listDocuments = (status) => req('/documents' + qs({ status, limit: 200 }))
+export const getDocument = (id) => req(`/documents/${id}`)
+export const getPages = (id) => req(`/documents/${id}/pages`)
+export const getDocInvoices = (id) => req(`/documents/${id}/invoices`)
+export const reprocess = (id) => req(`/documents/${id}/reprocess`, { method: 'POST' })
+export const reprocessFailed = () => req('/documents/reprocess-failed', { method: 'POST' })
+export const searchInvoices = (params) => req('/invoices' + qs(params))
+export const getInvoice = (id) => req(`/invoices/${id}`)
+export const patchInvoice = (id, body) =>
+  req(`/invoices/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+export const approveInvoice = (id) => req(`/invoices/${id}/approve`, { method: 'POST' })
+export const semanticSearch = (q) => req('/search/semantic' + qs({ q }))
+export const getStats = () => req('/stats')
