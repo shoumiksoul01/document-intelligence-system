@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { getKey, setKey, getStats } from './api.js'
+import { getKey, setKey, getStats, MOCK } from './api.js'
 import Documents from './Documents.jsx'
 import DocumentDetail from './DocumentDetail.jsx'
 import ReviewQueue from './ReviewQueue.jsx'
@@ -40,6 +40,7 @@ export default function App() {
 
   return (
     <div className="app">
+      {MOCK && <div className="demo-banner">Demo mode: sample data only, nothing is sent anywhere. Changes reset when you reload.</div>}
       <header>
         <h1>Document Intelligence</h1>
         <nav>

@@ -32,6 +32,18 @@ The first build takes 10 to 20 minutes. Then:
 
 Never commit `.env`. It is in `.gitignore`.
 
+## Preview the interface without the backend
+
+Only Node.js is needed. This shows the whole interface with sample data (no Docker, database or API key):
+
+```bash
+cd frontend
+npm install
+npm run demo
+```
+
+Open http://localhost:5173 and enter any text as the key.
+
 ## Using it
 
 1. **Documents** tab: drop several files. Each one gets a status and a progress bar (pages done of total).
