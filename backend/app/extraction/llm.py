@@ -18,7 +18,7 @@ class GeminiClient:
         from google import genai  # imported lazily so tests do not need the package
         self._genai = genai
         self.client = genai.Client(api_key=api_key or os.getenv("GEMINI_API_KEY"))
-        self.model = model or os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+        self.model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
         self.retries = retries
 
     def complete_json(self, system: str, prompt: str) -> dict:
