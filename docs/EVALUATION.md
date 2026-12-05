@@ -58,3 +58,15 @@ Run on 30 ground-truth invoices. Each error type is planted into a copy of every
 | possible duplicate (same supplier, date, total) | 100.0 |
 
 These errors are planted on purpose, so this table checks that each rule fires as designed. It does not predict how many real-world mistakes the rules will catch.
+
+## 4. Analysis: what went wrong and what I would do next
+
+**A bug the evaluation caught.** My first full run showed line-item F1 of only 53.9% on digital PDFs even though every header field was 100% correct. A per-invoice diagnostic showed the model sometimes returned line-item fields wrapped in value/confidence objects (the shape I ask for on header fields), and my parser turned them into garbage, including wrong quantities. I fixed the parser, told the prompt that line-item fields are plain values, and added a regression test. After the fix, line-item F1 is 100% on digital PDFs and XLSX, 83.9% on clean scans and 86.0% on noisy scans.
+
+**Scans are the weak point.** Field accuracy on scans is about 92 to 94%, and the errors are mostly in invoice number, subtotal, tax and total. The grounding check removes any value that is not in the OCR text, so a misread usually becomes an empty field and a review flag instead of a wrong saved value. But only 75.0% (clean) and 63.6% (noisy) of scanned invoices with a wrong field were flagged for review, so roughly a quarter to a third of wrong scanned invoices would reach a person unflagged. I did not inspect every failure. In an earlier small check, OCR read the taka sign as a digit and dropped some invoice numbers.
+
+**Two failed files.** `scan_noisy/inv_000.jpg` and `scan_clean/inv_007.png` failed because the Gemini API returned 503 "high demand" three times in a row. That is a provider overload, not a processing bug, and it is why scan success is 96.7% instead of 100%. In production the worker should retry the whole task with a longer backoff.
+
+**Limits of these numbers.** The dataset is synthetic, 30 invoices with two layouts, and I ran the full evaluation twice with the same seed (the first run is where the line-item bug showed up). Results also vary a little from run to run because the LLM is not perfectly deterministic. Real invoices will be harder. The validation table checks that each rule fires as designed because the errors are planted, so it says nothing about real-world catch rates.
+
+**What I would do next.** Retry 503 errors with longer backoff, flag scanned invoices more aggressively (for example when OCR confidence is low or the numbers do not add up), compare `OCR_LANGS=eng+ben` against `eng` for the taka sign, and test on real invoices.
