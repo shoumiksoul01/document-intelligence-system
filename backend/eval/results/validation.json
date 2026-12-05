@@ -1,0 +1,15 @@
+{
+ "mode": "validation",
+ "invoices": 30,
+ "clean_false_positive_pct": 0.0,
+ "planted": {
+  "wrong total": 100.0,
+  "wrong subtotal vs line items": 100.0,
+  "wrong line amount": 100.0,
+  "missing invoice number": 100.0,
+  "missing total": 100.0,
+  "negative tax": 100.0,
+  "duplicate (same supplier + number)": 100.0,
+  "possible duplicate (same supplier, date, total)": 100.0
+ }
+}

@@ -1,0 +1,58 @@
+{
+ "mode": "ocr",
+ "variants": {
+  "digital": {
+   "files": 30,
+   "success_rate_pct": 100.0,
+   "failure_rate_pct": 0.0,
+   "key_value_recall_pct": 100.0,
+   "mean_ocr_confidence": null,
+   "time": {
+    "mean_s": 0.02,
+    "p50_s": 0.01,
+    "p95_s": 0.02,
+    "total_s": 0.5
+   }
+  },
+  "scan_clean": {
+   "files": 30,
+   "success_rate_pct": 100.0,
+   "failure_rate_pct": 0.0,
+   "key_value_recall_pct": 93.3,
+   "mean_ocr_confidence": 91.5,
+   "time": {
+    "mean_s": 0.69,
+    "p50_s": 0.67,
+    "p95_s": 0.86,
+    "total_s": 20.6
+   }
+  },
+  "scan_noisy": {
+   "files": 30,
+   "success_rate_pct": 100.0,
+   "failure_rate_pct": 0.0,
+   "key_value_recall_pct": 92.7,
+   "mean_ocr_confidence": 91.4,
+   "time": {
+    "mean_s": 0.43,
+    "p50_s": 0.42,
+    "p95_s": 0.55,
+    "total_s": 13.0
+   }
+  },
+  "xlsx": {
+   "files": 10,
+   "success_rate_pct": 100.0,
+   "failure_rate_pct": 0.0,
+   "key_value_recall_pct": 100.0,
+   "mean_ocr_confidence": null,
+   "time": {
+    "mean_s": 0.04,
+    "p50_s": 0.03,
+    "p95_s": 0.11,
+    "total_s": 0.4
+   }
+  }
+ },
+ "errors": []
+}

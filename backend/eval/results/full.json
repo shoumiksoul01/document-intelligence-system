@@ -1,0 +1,124 @@
+{
+ "mode": "full",
+ "model": "gemini-3.5-flash-lite",
+ "variants": {
+  "digital": {
+   "files": 30,
+   "success_rate_pct": 100.0,
+   "failure_rate_pct": 0.0,
+   "field_accuracy_pct": {
+    "invoice_number": 100.0,
+    "invoice_date": 100.0,
+    "supplier_name": 100.0,
+    "customer_name": 100.0,
+    "subtotal": 100.0,
+    "tax": 100.0,
+    "total": 100.0,
+    "currency": 100.0
+   },
+   "overall_field_accuracy_pct": 100.0,
+   "line_item_precision_pct": 100.0,
+   "line_item_recall_pct": 100.0,
+   "line_item_f1_pct": 100.0,
+   "invoices_with_any_wrong_field": 0,
+   "wrong_invoices_sent_to_review_pct": 0.0,
+   "time": {
+    "mean_s": 3.31,
+    "p50_s": 2.65,
+    "p95_s": 5.87,
+    "total_s": 99.4
+   }
+  },
+  "scan_clean": {
+   "files": 30,
+   "success_rate_pct": 96.7,
+   "failure_rate_pct": 3.3,
+   "field_accuracy_pct": {
+    "invoice_number": 89.7,
+    "invoice_date": 100.0,
+    "supplier_name": 100.0,
+    "customer_name": 100.0,
+    "subtotal": 82.8,
+    "tax": 86.2,
+    "total": 93.1,
+    "currency": 100.0
+   },
+   "overall_field_accuracy_pct": 94.0,
+   "line_item_precision_pct": 83.9,
+   "line_item_recall_pct": 83.9,
+   "line_item_f1_pct": 83.9,
+   "invoices_with_any_wrong_field": 8,
+   "wrong_invoices_sent_to_review_pct": 75.0,
+   "time": {
+    "mean_s": 4.53,
+    "p50_s": 4.19,
+    "p95_s": 8.42,
+    "total_s": 131.3
+   }
+  },
+  "scan_noisy": {
+   "files": 30,
+   "success_rate_pct": 96.7,
+   "failure_rate_pct": 3.3,
+   "field_accuracy_pct": {
+    "invoice_number": 79.3,
+    "invoice_date": 100.0,
+    "supplier_name": 100.0,
+    "customer_name": 100.0,
+    "subtotal": 93.1,
+    "tax": 82.8,
+    "total": 86.2,
+    "currency": 96.6
+   },
+   "overall_field_accuracy_pct": 92.2,
+   "line_item_precision_pct": 86.0,
+   "line_item_recall_pct": 86.0,
+   "line_item_f1_pct": 86.0,
+   "invoices_with_any_wrong_field": 11,
+   "wrong_invoices_sent_to_review_pct": 63.6,
+   "time": {
+    "mean_s": 3.48,
+    "p50_s": 2.98,
+    "p95_s": 6.96,
+    "total_s": 100.8
+   }
+  },
+  "xlsx": {
+   "files": 10,
+   "success_rate_pct": 100.0,
+   "failure_rate_pct": 0.0,
+   "field_accuracy_pct": {
+    "invoice_number": 100.0,
+    "invoice_date": 100.0,
+    "supplier_name": 100.0,
+    "customer_name": 100.0,
+    "subtotal": 100.0,
+    "tax": 100.0,
+    "total": 100.0,
+    "currency": 100.0
+   },
+   "overall_field_accuracy_pct": 100.0,
+   "line_item_precision_pct": 100.0,
+   "line_item_recall_pct": 100.0,
+   "line_item_f1_pct": 100.0,
+   "invoices_with_any_wrong_field": 0,
+   "wrong_invoices_sent_to_review_pct": 0.0,
+   "time": {
+    "mean_s": 2.91,
+    "p50_s": 2.59,
+    "p95_s": 5.7,
+    "total_s": 29.1
+   }
+  }
+ },
+ "errors": [
+  {
+   "file": "scan_noisy/inv_000.jpg",
+   "error": "LLMError: LLM call failed after 3 attempts: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+  },
+  {
+   "file": "scan_clean/inv_007.png",
+   "error": "LLMError: LLM call failed after 3 attempts: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+  }
+ ]
+}
