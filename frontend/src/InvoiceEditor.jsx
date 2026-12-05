@@ -1,22 +1,51 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { patchInvoice, approveInvoice } from './api.js'
+import { Icon, INVOICE_STATUS, Notice, Status, friendly, money } from './ui.jsx'
 
-const FIELDS = [
-  ['invoice_number', 'Invoice number'], ['invoice_date', 'Invoice date (YYYY-MM-DD)'],
-  ['supplier_name', 'Supplier'], ['customer_name', 'Customer'],
-  ['subtotal', 'Subtotal'], ['tax', 'Tax'], ['total', 'Total'], ['currency', 'Currency'],
+const GROUPS = [
+  ['Details', [['invoice_number', 'Invoice number'], ['invoice_date', 'Invoice date'], ['supplier_name', 'Supplier'], ['customer_name', 'Customer']]],
+  ['Amounts', [['subtotal', 'Subtotal'], ['tax', 'Tax'], ['total', 'Total'], ['currency', 'Currency']]],
 ]
-const LINE_COLS = [['description', 'Description'], ['quantity', 'Qty'], ['unit_price', 'Unit price'], ['amount', 'Amount']]
+const FIELDS = GROUPS.flatMap(([, f]) => f)
+const LABELS = Object.fromEntries(FIELDS)
+const NUMERIC = ['subtotal', 'tax', 'total']
+const LINE_COLS = [['description', 'Description'], ['quantity', 'Quantity'], ['unit_price', 'Unit price'], ['amount', 'Amount']]
 
 const str = (v) => (v === null || v === undefined ? '' : String(v))
-const toForm = (inv) => Object.fromEntries(FIELDS.map(([k]) => [k, str(inv[k])]))
-const toLines = (inv) => inv.line_items.map((li) => Object.fromEntries(LINE_COLS.map(([k]) => [k, str(li[k])])))
+// The database returns 2.0000; show 2 for quantities and 50.00 for prices.
+const tidy = (key, v) => {
+  const s = str(v)
+  if (s === '' || !Number.isFinite(Number(s))) return s
+  const n = Number(s)
+  if (key === 'quantity') return String(n)
+  // Money always shows two decimals, unless the value really has more.
+  return Number(n.toFixed(2)) === n ? n.toFixed(2) : String(n)
+}
+const toForm = (inv) => Object.fromEntries(FIELDS.map(([k]) => [k, NUMERIC.includes(k) ? tidy(k, inv[k]) : str(inv[k])]))
+const toLines = (inv) => inv.line_items.map((li) => Object.fromEntries(LINE_COLS.map(([k]) => [k, tidy(k, li[k])])))
 
-export default function InvoiceEditor({ invoice, onChanged }) {
-  const [form, setForm] = useState(toForm(invoice))
-  const [lines, setLines] = useState(toLines(invoice))
-  const [saving, setSaving] = useState(false)
+// Backend messages name database fields; show the words used on screen.
+const plain = (message) => {
+  const missing = /ield '(\w+)' is missing/.exec(message)
+  if (missing) return `${LABELS[missing[1]] || missing[1]} is missing`
+  return Object.entries(LABELS)
+    .reduce((m, [k, l]) => m.replaceAll(`'${k}'`, l.toLowerCase()), message)
+    .replace(/(\d\.\d\d)00\b/g, '$1')
+}
+
+function sureness(c) {
+  if (c >= 0.85) return ['high', 'Sure']
+  if (c >= 0.6) return ['mid', 'Fairly sure']
+  return ['low', 'Unsure']
+}
+
+export default function InvoiceEditor({ invoice, onChanged, setDirty, onFocusField }) {
+  const [form, setForm] = useState(() => toForm(invoice))
+  const [lines, setLines] = useState(() => toLines(invoice))
+  const [saving, setSaving] = useState('')
   const [error, setError] = useState('')
+  const [saved, setSaved] = useState('')
+  const card = useRef()
 
   // Reset local edits when fresh data arrives from the server.
   useEffect(() => { setForm(toForm(invoice)); setLines(toLines(invoice)) }, [invoice.id, invoice.updated_at])
@@ -27,107 +56,161 @@ export default function InvoiceEditor({ invoice, onChanged }) {
   const linesChanged = JSON.stringify(lines) !== JSON.stringify(originalLines)
   const dirty = changedFields.length > 0 || linesChanged
 
+  useEffect(() => { setDirty(invoice.id, dirty); return () => setDirty(invoice.id, false) }, [dirty, invoice.id, setDirty])
+
   const issues = invoice.validation_errors || []
   const byField = (name) => issues.filter((i) => i.field === name)
-  const general = issues.filter((i) => !i.field)
+  const errors = issues.filter((i) => i.severity === 'error').length
   const conf = invoice.confidence || {}
   const evidence = invoice.source_snippets || {}
+  const corrected = new Set((invoice.corrections || []).map((c) => c.field))
+  const needsCheck = invoice.review_status === 'needs_review'
 
-  async function save() {
-    setSaving(true); setError('')
-    try {
-      const body = Object.fromEntries(changedFields.map((k) => [k, form[k]]))
-      if (linesChanged) body.line_items = lines
-      await patchInvoice(invoice.id, body)
-      await onChanged()
-    } catch (e) { setError(e.message) }
-    finally { setSaving(false) }
+  const show = (label, value, snippet) =>
+    onFocusField({ label, value, evidence: snippet, start: invoice.start_page, end: invoice.end_page })
+
+  function jump(field) {
+    const line = /^line_items\[(\d+)\]/.exec(field || '')
+    const el = card.current.querySelector(line ? `[data-line="${line[1]}"] input` : `[data-field="${field}"]`)
+    el?.focus()
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }
 
-  async function approve() {
-    setSaving(true); setError('')
-    try { await approveInvoice(invoice.id); await onChanged() }
-    catch (e) { setError(e.message) }
-    finally { setSaving(false) }
+  async function act(kind, work, done) {
+    setSaving(kind); setError(''); setSaved('')
+    try { await work(); await onChanged(); setSaved(done) }
+    catch (e) { setError(friendly(e)) }
+    finally { setSaving('') }
+  }
+
+  const save = () => act('save', () => {
+    const body = Object.fromEntries(changedFields.map((k) => [k, form[k]]))
+    if (linesChanged) body.line_items = lines
+    return patchInvoice(invoice.id, body)
+  }, 'Saved and checked again.')
+
+  const approve = () => {
+    if (errors && !window.confirm(`This invoice still has ${errors} problem${errors > 1 ? 's' : ''}. Approve it anyway?`)) return
+    act('approve', () => approveInvoice(invoice.id), 'Approved.')
   }
 
   const setLine = (i, k, v) => setLines(lines.map((l, idx) => (idx === i ? { ...l, [k]: v } : l)))
 
   return (
-    <div className="card">
-      <div className="row-between">
-        <h3>
-          Invoice {invoice.invoice_number || '(no number)'}{' '}
-          <span className={`chip chip-${invoice.review_status}`}>{invoice.review_status.replace('_', ' ')}</span>
-        </h3>
-        <small className="muted">pages {invoice.start_page}–{invoice.end_page}</small>
-      </div>
+    <article className="sheet invoice" ref={card}>
+      <header className="invoice-head">
+        <div>
+          <h2>{invoice.invoice_number ? `Invoice ${invoice.invoice_number}` : 'Invoice without a number'}</h2>
+          <small>{invoice.start_page === invoice.end_page ? `Page ${invoice.start_page}` : `Pages ${invoice.start_page} to ${invoice.end_page}`}</small>
+        </div>
+        <div className="invoice-total">
+          {invoice.total != null && <strong>{money(invoice.total, invoice.currency)}</strong>}
+          <Status status={invoice.review_status} labels={INVOICE_STATUS} />
+        </div>
+      </header>
 
-      {issues.length > 0 && (
-        <ul className="issues">
-          {issues.map((i, n) => (
-            <li key={n} className={i.severity}>
-              <strong>{i.severity === 'error' ? 'Error' : 'Warning'}:</strong> {i.message}
-            </li>
-          ))}
-        </ul>
+      {needsCheck && issues.length > 0 && (
+        <section className="to-check">
+          <h3>What to check</h3>
+          <ul>
+            {issues.map((i, n) => (
+              <li key={n} className={i.severity}>
+                <span className="dot" aria-label={i.severity === 'error' ? 'Problem' : 'Warning'} />
+                <span>{plain(i.message)}</span>
+                {i.field && <button className="text-btn" onClick={() => jump(i.field)}>Show</button>}
+              </li>
+            ))}
+          </ul>
+          <p className="hint">Compare with the document text. Fix wrong values and save, or approve if they are right.</p>
+        </section>
       )}
 
-      <div className="grid">
-        {FIELDS.map(([k, label]) => {
-          const bad = byField(k).some((i) => i.severity === 'error')
-          const warn = byField(k).length > 0
-          return (
-            <label key={k} className={bad ? 'bad' : warn ? 'warn' : ''}>
-              <span>
-                {label}
-                {conf[k] != null && <em title={evidence[k] ? `Source text: ${evidence[k]}` : ''}> · {Math.round(conf[k] * 100)}%</em>}
-              </span>
-              <input value={form[k]} placeholder={invoice[k] == null && !form[k] ? 'missing' : ''}
-                     onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
-            </label>
-          )
-        })}
-      </div>
+      <form onSubmit={(e) => { e.preventDefault(); if (dirty && !saving) save() }}>
+        {GROUPS.map(([title, fields]) => (
+          <fieldset key={title}>
+            <legend>{title}</legend>
+            <div className="fields">
+              {fields.map(([k, label]) => {
+                const found = byField(k)
+                const bad = found.some((i) => i.severity === 'error')
+                const level = !needsCheck ? '' : bad ? 'bad' : found.length ? 'warn' : ''
+                const sure = conf[k] != null && !corrected.has(k) && !changedFields.includes(k) ? sureness(conf[k]) : null
+                return (
+                  <label key={k} className={`field ${level} ${changedFields.includes(k) ? 'edited' : ''} ${NUMERIC.includes(k) ? 'num' : ''}`}>
+                    <span>
+                      {label}
+                      {changedFields.includes(k) ? <em className="sure edited">Edited</em>
+                        : sure && <em className={`sure ${sure[0]}`} title={`${Math.round(conf[k] * 100)}% confidence`}>{sure[1]}</em>}
+                    </span>
+                    <input data-field={k} value={form[k]}
+                           type={k === 'invoice_date' ? 'date' : 'text'}
+                           inputMode={NUMERIC.includes(k) ? 'decimal' : undefined}
+                           placeholder="Not found"
+                           onFocus={() => show(label, k === 'invoice_date' ? '' : form[k], evidence[k])}
+                           onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
+                  </label>
+                )
+              })}
+            </div>
+          </fieldset>
+        ))}
 
-      <h4>Line items</h4>
-      <table className="small">
-        <thead><tr>{LINE_COLS.map(([, l]) => <th key={l}>{l}</th>)}<th /></tr></thead>
-        <tbody>
-          {lines.map((l, i) => {
-            const rowBad = byField(`line_items[${i + 1}]`).length > 0
-            return (
-              <tr key={i} className={rowBad ? 'bad-row' : ''}>
-                {LINE_COLS.map(([k]) => (
-                  <td key={k}><input value={l[k]} onChange={(e) => setLine(i, k, e.target.value)} /></td>
+        <fieldset>
+          <legend>Items</legend>
+          <div className="lines">
+            {lines.length > 0 && (
+              <div className="line line-head" aria-hidden="true">{LINE_COLS.map(([k, l]) => <span key={k} className={k}>{l}</span>)}<span /></div>
+            )}
+            {lines.map((l, i) => (
+              <div key={i} className={`line ${needsCheck && byField(`line_items[${i + 1}]`).length ? 'bad' : ''}`} data-line={i + 1}>
+                {LINE_COLS.map(([k, label]) => (
+                  <input key={k} className={k} value={l[k]} aria-label={`${label}, item ${i + 1}`} placeholder={label}
+                         inputMode={k === 'description' ? undefined : 'decimal'}
+                         onFocus={() => show(`${label}, item ${i + 1}`, l[k])}
+                         onChange={(e) => setLine(i, k, e.target.value)} />
                 ))}
-                <td><button className="link" title="Remove line" onClick={() => setLines(lines.filter((_, idx) => idx !== i))}>✕</button></td>
-              </tr>
-            )
-          })}
-          {!lines.length && <tr><td colSpan="5" className="muted">No line items extracted.</td></tr>}
-        </tbody>
-      </table>
-      <button className="link" onClick={() => setLines([...lines, { description: '', quantity: '', unit_price: '', amount: '' }])}>+ Add line</button>
+                <button type="button" className="icon-btn" aria-label={`Remove item ${i + 1}`} title="Remove item"
+                        onClick={() => setLines(lines.filter((_, idx) => idx !== i))}><Icon name="close" size={16} /></button>
+              </div>
+            ))}
+            {!lines.length && <p className="hint">No items were found.</p>}
+          </div>
+          <button type="button" className="text-btn" onClick={() => setLines([...lines, { description: '', quantity: '', unit_price: '', amount: '' }])}>
+            <Icon name="plus" size={16} />Add item
+          </button>
+        </fieldset>
 
-      {general.length > 0 && <p className="muted">Other notes are listed at the top.</p>}
-      {error && <p className="error">{error}</p>}
-      <div className="actions">
-        <button disabled={!dirty || saving} onClick={save}>{saving ? 'Saving…' : 'Save & re-validate'}</button>
-        {dirty && <button className="link" onClick={() => { setForm(original); setLines(originalLines) }}>Discard changes</button>}
-        {invoice.review_status !== 'ok' && <button disabled={saving || dirty} onClick={approve} title="Mark as checked even if warnings remain">Approve as is</button>}
-      </div>
+        {error && <Notice>{error}</Notice>}
+
+        <div className={`actions ${dirty ? 'dirty' : ''}`}>
+          {dirty ? (
+            <>
+              <button className="btn primary" disabled={!!saving}>{saving === 'save' ? 'Saving…' : 'Save changes'}</button>
+              <button type="button" className="btn" onClick={() => { setForm(original); setLines(originalLines); setError('') }}>Discard</button>
+              <span className="hint">Saving runs the checks again.</span>
+            </>
+          ) : needsCheck ? (
+            <button type="button" className="btn approve" disabled={!!saving} onClick={approve}>
+              <Icon name="tick" size={16} />{saving === 'approve' ? 'Approving…' : 'Approve as correct'}
+            </button>
+          ) : <span className="hint">Edit any value to correct it.</span>}
+          <span className="saved" role="status">{!dirty && saved}</span>
+        </div>
+      </form>
 
       {invoice.corrections?.length > 0 && (
-        <details>
-          <summary>{invoice.corrections.length} manual correction(s)</summary>
-          <ul className="small">
+        <details className="corrections">
+          <summary>Change history ({invoice.corrections.length})</summary>
+          <ul>
             {invoice.corrections.map((c, i) => (
-              <li key={i}>{c.field}: <s>{c.old_value ?? '(empty)'}</s> → {c.new_value ?? '(empty)'} <span className="muted">· {new Date(c.created_at).toLocaleString()}</span></li>
+              <li key={i}>
+                {c.field === 'line_items' ? 'Items were edited' : <>{LABELS[c.field] || c.field}: <s>{c.old_value ?? 'empty'}</s> changed to <strong>{c.new_value ?? 'empty'}</strong></>}
+                <small>{new Date(c.created_at).toLocaleString()}</small>
+              </li>
             ))}
           </ul>
         </details>
       )}
-    </div>
+    </article>
   )
 }

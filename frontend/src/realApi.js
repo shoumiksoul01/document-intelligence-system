@@ -12,7 +12,9 @@ async function req(path, opts = {}) {
     let msg = res.statusText
     try {
       const j = await res.json()
-      msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)
+      msg = typeof j.detail === 'string' ? j.detail
+        : j.detail?.rejected ? j.detail.rejected.map((x) => `${x.filename}: ${x.error}`).join('; ')
+        : JSON.stringify(j.detail)
     } catch (_) { /* keep statusText */ }
     throw new Error(`${res.status}: ${msg}`)
   }

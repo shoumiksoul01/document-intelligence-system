@@ -19,7 +19,7 @@ const invoices = [
   { id: 1, document_id: 1, start_page: 1, end_page: 3, invoice_number: 'INV-2026-0042', invoice_date: '2026-11-15', supplier_name: 'Acme Supplies Ltd',
     customer_name: 'Care Guide BD', subtotal: '125.00', tax: '12.50', total: '137.50', currency: 'USD', review_status: 'ok',
     confidence: { invoice_number: 0.98, invoice_date: 0.97, supplier_name: 0.95, customer_name: 0.93, subtotal: 0.99, tax: 0.99, total: 0.99, currency: 0.9 },
-    source_snippets: { total: 'Total: 137.50 USD' }, updated_at: iso(now()),
+    source_snippets: { invoice_number: 'Invoice No: INV-2026-0042', total: 'Total: 137.50 USD' }, updated_at: iso(now()),
     line_items: [li(1, 'Nitrile exam gloves (box)', '2.0000', '50.0000', '100.00'), li(2, 'Hand sanitizer 500ml', '1.0000', '25.0000', '25.00')],
     validation_errors: [], corrections: [] },
   { id: 2, document_id: 2, start_page: 1, end_page: 1, invoice_number: 'SI001490', invoice_date: '2026-10-03', supplier_name: 'Dhaka Office Mart',
@@ -70,8 +70,16 @@ export const getDocument = (id) => {
   o.events = eventsFor(o)
   return wait(o)
 }
-export const getPages = (id) => wait([{ page_number: 1, label: null, method: Number(id) === 2 ? 'ocr' : 'text_layer', ocr_confidence: Number(id) === 2 ? 71.4 : null,
-  text: 'INVOICE\nInvoice No: INV-2026-0042\nDate: 2026-11-15\nSupplier: Acme Supplies Ltd\nCustomer: Care Guide BD\n...\nTotal: 137.50 USD' }])
+// Demo page text is built from the sample invoice, so highlighting a field works like the real thing.
+const pageText = (i) => [
+  'INVOICE', `Supplier: ${i.supplier_name}`, `Invoice No: ${i.invoice_number}`, `Date: ${i.invoice_date}`,
+  i.customer_name ? `Bill to: ${i.customer_name}` : '', '', 'Description    Qty    Unit price    Amount',
+  ...i.line_items.map((l) => `${l.description}    ${Number(l.quantity)}    ${Number(l.unit_price).toFixed(2)}    ${l.amount}`),
+  '', `Subtotal: ${i.subtotal}`, `Tax: ${i.tax}`, `Total: ${i.total} ${i.currency}`,
+].join('\n')
+const pageSnapshot = new Map(invoices.map((i) => [i.document_id, pageText(i)]))   // edits must not rewrite the "scan"
+export const getPages = (id) => wait([{ page_number: 1, label: null, method: Number(id) === 2 ? 'ocr' : 'text_layer',
+  ocr_confidence: Number(id) === 2 ? 71.4 : null, text: pageSnapshot.get(Number(id)) || 'Sample text for a newly uploaded demo file.' }])
 export const getDocInvoices = (id) => wait(invoices.filter((i) => i.document_id === Number(id)))
 export const reprocess = (id) => {
   const d = docs.find((x) => x.id === Number(id))
