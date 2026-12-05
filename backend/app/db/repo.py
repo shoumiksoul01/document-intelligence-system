@@ -184,11 +184,27 @@ def apply_correction(inv_id, changes: dict, line_items, issues, review_status):
                           (inv_id, pos, li.description, li.quantity, li.unit_price, li.amount))
         _write_issues(c, inv_id, issues)
         c.execute("UPDATE invoices SET review_status=%s, updated_at=now() WHERE id=%s", (review_status, inv_id))
+        _refresh_document_status(c, inv_id)
 
 
 def set_review_status(inv_id, status):
     with conn() as c:
         c.execute("UPDATE invoices SET review_status=%s, updated_at=now() WHERE id=%s", (status, inv_id))
+        _refresh_document_status(c, inv_id)
+
+
+def _refresh_document_status(c, inv_id):
+    """After a person reviews an invoice, its document is 'needs_review' only while some invoice in it still is."""
+    # Lock the document first, so two reviews of the same document at once cannot both miss each other's change.
+    doc = c.execute("""SELECT d.id FROM documents d JOIN invoices i ON i.document_id=d.id
+                       WHERE i.id=%s FOR UPDATE OF d""", (inv_id,)).fetchone()
+    if not doc:
+        return
+    c.execute(
+        """UPDATE documents SET updated_at=now(), status=CASE WHEN EXISTS
+               (SELECT 1 FROM invoices WHERE document_id=%s AND review_status='needs_review')
+               THEN 'needs_review' ELSE 'done' END
+           WHERE id=%s AND status IN ('done', 'needs_review')""", (doc["id"], doc["id"]))
 
 
 # ---------- search ----------

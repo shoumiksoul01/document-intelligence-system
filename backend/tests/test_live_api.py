@@ -83,3 +83,20 @@ def test_correction_roundtrip(client, digital_pdf):
     r = client.patch(f"/invoices/{inv['id']}", json={"customer_name": "Corrected Customer Ltd"})
     assert r.status_code == 200 and r.json()["customer_name"] == "Corrected Customer Ltd"
     assert any(c["field"] == "customer_name" for c in r.json()["corrections"])
+
+
+def test_document_status_follows_review(client, digital_pdf):
+    doc = wait(client, upload(client, digital_pdf, "live_status.pdf"))
+    invoices = client.get(f"/documents/{doc['id']}/invoices").json()
+    assert invoices
+
+    def status():
+        return client.get(f"/documents/{doc['id']}").json()["status"]
+
+    # A correction that breaks the totals puts the document in review.
+    assert client.patch(f"/invoices/{invoices[0]['id']}", json={"total": "999999.00"}).status_code == 200
+    assert status() == "needs_review"
+    # Once every invoice is approved, nothing is left to check.
+    for inv in invoices:
+        assert client.post(f"/invoices/{inv['id']}/approve").status_code == 200
+    assert status() == "done"
