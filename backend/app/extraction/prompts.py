@@ -22,6 +22,7 @@ USER_PROMPT = """Extract this invoice. Return JSON with exactly this shape:
   "currency": {{"value": null, "confidence": 0, "evidence": null}},
   "line_items": [{{"description": null, "quantity": null, "unit_price": null, "amount": null}}]
 }}
+In line_items each field is a plain value (string or number), NOT an object with confidence or evidence.
 
 DOCUMENT TEXT:
 \"\"\"

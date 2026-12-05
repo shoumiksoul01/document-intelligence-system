@@ -70,6 +70,13 @@ def _field(raw: dict, name: str):
     return f.get("value"), conf, f.get("evidence")
 
 
+def _plain(v):
+    """Models sometimes wrap a line-item field like a header field: {"value": ..., "confidence": ...}. Unwrap it."""
+    if isinstance(v, dict):
+        return v.get("value")
+    return v
+
+
 def _grounded_text(value: str, text_norm: str) -> bool:
     v = norm_text(str(value))
     return bool(v) and v in text_norm
@@ -116,11 +123,12 @@ def extract_invoice(text: str, start_page: int, end_page: int, llm: LLMClient) -
     for item in raw.get("line_items") or []:
         if not isinstance(item, dict):
             continue
+        desc = _plain(item.get("description"))
         li = LineItem(
-            description=(str(item["description"]).strip() if item.get("description") else None),
-            quantity=parse_quantity(item.get("quantity")),
-            unit_price=parse_amount(item.get("unit_price")),
-            amount=parse_amount(item.get("amount")),
+            description=(str(desc).strip() if desc else None),
+            quantity=parse_quantity(_plain(item.get("quantity"))),
+            unit_price=parse_amount(_plain(item.get("unit_price"))),
+            amount=parse_amount(_plain(item.get("amount"))),
         )
         # Amounts on a line item must also exist in the document.
         for attr in ("unit_price", "amount"):

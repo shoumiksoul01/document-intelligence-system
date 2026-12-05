@@ -116,3 +116,15 @@ def test_each_segment_gets_its_own_llm_call():
     llm = FakeLLM({"invoice_number": f("A-100"), "line_items": []})
     extract_document(pages, llm)
     assert llm.calls == 2
+
+
+def test_wrapped_line_item_fields_are_unwrapped():
+    """Some models wrap line-item fields like header fields; they must still parse into plain values."""
+    wrapped = dict(GOOD, line_items=[
+        {"description": f("Item A", 1, "Item A"), "quantity": f(2), "unit_price": f("50.00"), "amount": f("100.00")},
+    ])
+    r = extract_document([(1, DOC)], FakeLLM(wrapped))[0]
+    li = r.line_items[0]
+    assert li.description == "Item A"
+    assert li.quantity == Decimal("2")
+    assert (li.unit_price, li.amount) == (Decimal("50.00"), Decimal("100.00"))
