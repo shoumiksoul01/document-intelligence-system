@@ -70,3 +70,21 @@ These errors are planted on purpose, so this table checks that each rule fires a
 **Limits of these numbers.** The dataset is synthetic, 30 invoices with two layouts, and I ran the full evaluation twice with the same seed (the first run is where the line-item bug showed up). Results also vary a little from run to run because the LLM is not perfectly deterministic. Real invoices will be harder. The validation table checks that each rule fires as designed because the errors are planted, so it says nothing about real-world catch rates.
 
 **What I would do next.** Retry 503 errors with longer backoff, flag scanned invoices more aggressively (for example when OCR confidence is low or the numbers do not add up), compare `OCR_LANGS=eng+ben` against `eng` for the taka sign, and test on real invoices.
+
+## 5. Large files
+
+I built a 1000-page PDF by repeating the generated digital invoices (22.2 MB) and a 100-page scanned PDF from the clean-scan images, then ran only the page-processing stage (no LLM). Measured on my laptop in Docker:
+
+| File | Pages | Processing time | Per page | Invoice segments found |
+|---|---|---|---|---|
+| Digital PDF | 1000 | 5.1 s | 0.005 s | 1000 |
+| Scanned PDF (OCR on every page) | 100 | 466.2 s | 4.66 s | 100 |
+
+Peak memory was 798 MB and 1043 MB. These are upper bounds, because the same process also built the test PDFs.
+
+**What this means:**
+- Pages with a text layer are cheap. OCR is the bottleneck: 4.66 s per page means a 1000-page fully scanned PDF would take over an hour in one process (extrapolated from this measurement, not measured end to end). I did not investigate why PDF pages are about 7x slower than the same images processed directly in section 1 (0.69 s per image); rendering each page at OCR resolution is my first suspect.
+- The number of Gemini calls grows with the number of invoices found, not the number of pages. A 1000-page file made of single-page invoices means 1000 calls. At the mean of about 3.3 s per call measured in section 2, that is roughly 55 minutes for the LLM stage (an estimate, not an end-to-end run). I did not run the LLM stage on this file, to avoid spending the API quota and hitting 503 errors.
+- One uploaded document is one background task, so a single huge PDF is processed by one worker, page by page and invoice by invoice. Extra workers help with many files, not with one giant file.
+
+**What I would change next:** run OCR on pages in parallel inside the task, or split a large PDF into page ranges processed by separate tasks, and send LLM calls in small parallel batches with backoff.
