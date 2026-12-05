@@ -70,3 +70,4 @@ In summary, in order:
 3. Asked it to continue day by day: file processing, extraction, validation, API, frontend, evaluation, documentation.
 4. Asked for a context file so another assistant can continue the work.
 5. Asked Claude to redesign the web interface so that anyone can use it easily and it looks good, and to push the changes.
+6. Asked Claude to fix documents staying "Check needed" after review, and to remove the private handoff notes from the repository.

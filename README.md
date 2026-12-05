@@ -51,7 +51,8 @@ Open http://localhost:5173 and enter any text as the key.
 2. Open a document to see each invoice, a **What to check** list in plain words, how sure the system is about each
    field, and the text that was read. Click a field and its value is highlighted in that text.
 3. Edit any value and press **Save changes**. Changes are logged and the invoice is checked again. If the values are
-   already right, press **Approve as correct**.
+   already right, press **Approve as correct**. A document turns **Ready** once none of its
+   invoices needs a check.
 4. **To check** lists every invoice that needs a person, with the reason. **Start checking** opens the first one.
 5. **Search:** by words and filters (supplier, dates, total range, status), or by meaning.
 6. Failed documents have a **Try again** button, and the list has a button to retry all of them.

@@ -12,3 +12,6 @@ storage/
 data/generated/
 
 data/
+
+# private working notes
+CONTEXT.md
