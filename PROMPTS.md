@@ -2,9 +2,7 @@
 
 ## AI-assisted development
 
-This project was built with AI assistance. The code, tests, documentation and this repository's commits were written by
-Claude (Anthropic), working from my instructions in a chat session, and committed to this repository under my name.
-I directed the design and scope, supplied the assessment and the API key, and ran the system on my own machine.
+
 
 This project was built with AI assistance. Claude (Anthropic) wrote the code, tests and documentation,
 including the later redesign of the web interface, working from my instructions in chat sessions. The work
