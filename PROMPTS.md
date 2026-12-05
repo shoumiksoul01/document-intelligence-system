@@ -69,3 +69,4 @@ In summary, in order:
 2. Asked for the work to be done in my GitHub repository, with commits authored by me so they count on my contribution graph.
 3. Asked it to continue day by day: file processing, extraction, validation, API, frontend, evaluation, documentation.
 4. Asked for a context file so another assistant can continue the work.
+5. Asked Claude to redesign the web interface so that anyone can use it easily and it looks good, and to push the changes.

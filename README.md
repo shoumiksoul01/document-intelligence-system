@@ -46,13 +46,17 @@ Open http://localhost:5173 and enter any text as the key.
 
 ## Using it
 
-1. **Documents** tab: drop several files. Each one gets a status and a progress bar (pages done of total).
-2. Click a document to see the extracted invoice, the confidence for each field, the validation errors, the extracted
-   text and the processing history with timings.
-3. Edit any value and press **Save & re-validate**. Changes are logged and the invoice is checked again.
-4. **Review queue** lists every invoice that needs a person to look at it.
-5. **Search**: keyword and filters (supplier, dates, total range, status), or semantic search by meaning.
-6. Failed documents have a **Reprocess** button, and there is a "Retry failed" button for all of them.
+1. **Documents:** drag files anywhere onto the page, or press **Choose files**. Each file shows its progress (page by
+   page) and a status. Filter the list by status or file name.
+2. Open a document to see each invoice, a **What to check** list in plain words, how sure the system is about each
+   field, and the text that was read. Click a field and its value is highlighted in that text.
+3. Edit any value and press **Save changes**. Changes are logged and the invoice is checked again. If the values are
+   already right, press **Approve as correct**.
+4. **To check** lists every invoice that needs a person, with the reason. **Start checking** opens the first one.
+5. **Search:** by words and filters (supplier, dates, total range, status), or by meaning.
+6. Failed documents have a **Try again** button, and the list has a button to retry all of them.
+
+The interface also works on a phone-sized screen.
 
 ## API
 

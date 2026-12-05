@@ -18,14 +18,14 @@ link with "anyone with the link", and put the link in the README. Speak in your 
 |---|---|---|
 | 0:00 | Title and README | What the system does: reads invoices in any format, extracts fields, checks the numbers, flags doubtful ones, searchable. |
 | 0:30 | Architecture diagram in `ARCHITECTURE.md` | Browser, FastAPI, Redis and Celery workers, PostgreSQL with pgvector. Heavy work runs in the background. |
-| 1:15 | Upload 5 files at once on the Documents tab | Mixed formats in one upload. Show statuses and the progress bars moving. The corrupted file is rejected or fails cleanly. |
-| 2:15 | Open the digital PDF | Fields, confidence per field, line items. Digital PDF used the text layer, no OCR. Show the processing history and timings. |
+| 1:15 | Upload 5 files at once on the Documents screen | Mixed formats in one upload. Show statuses and the progress bars moving. The corrupted file is rejected or fails cleanly. |
+| 2:15 | Open the digital PDF | Fields, how sure the system is per field, line items. Click a field to highlight it in the text that was read. Digital PDF used the text layer, no OCR. Show the processing history and timings. |
 | 3:00 | Open the scanned image and the noisy JPG | OCR was used. Show the extracted text. Point out any field with lower confidence. |
 | 3:45 | Open the XLSX | Every sheet is parsed. |
-| 4:15 | Open an invoice with errors | Show the red validation errors: for example the total does not match subtotal + tax. Explain the rules from the table in the docs. |
-| 5:00 | Correct a value, Save & re-validate | Show the correction log and that the errors disappear. |
-| 5:30 | Failed document: Reprocess | Show the failed corrupted file, its error message and the Reprocess button. |
-| 6:00 | Search tab | Keyword and filters, then a semantic search described in plain words. |
+| 4:15 | Open an invoice with errors | Show the What to check list: for example the total does not match subtotal + tax. Explain the rules from the table in the docs. |
+| 5:00 | Correct a value, press Save changes | Show the change history and that the problems disappear. |
+| 5:30 | Failed document: Try again | Show the failed corrupted file, its error message and the Try again button. |
+| 6:00 | Search screen | Keyword and filters, then a semantic search described in plain words. |
 | 6:30 | `EVALUATION.md` | Read the measured numbers honestly, including what failed and why (for example the ৳ symbol OCR problem). |
 | 7:00 | Close | Limitations: shared API key, synthetic evaluation data, no document-to-document comparison yet. What you would do next. |
 
