@@ -19,8 +19,8 @@ UNSURE_WORD = 80      # below this a number, BIN or date is worth comparing with
 
 # A serial such as CH-২০২৬-২৭২৫ has Latin letters in front of Bangla digits. The Bangla reading turns the letters
 # into digits (07-২০২৬-২৭২৫), so the prefix of a word of this shape is read again in English.
-_MIXED_SERIAL = re.compile(r"^(?P<prefix>[^\s/-]{1,6})(?P<rest>[-/][০-৯]+(?:[-/][০-৯]+)*)$")
-_LATIN_PREFIX = re.compile(r"^([A-Z]{2,6})[-/]")
+_MIXED_SERIAL = re.compile(r"^(?P<head>[^\s-]{1,6}?[-/]+)(?P<rest>[০-৯]+(?:[-/][০-৯]+)*)$")
+_LATIN_PREFIX = re.compile(r"^([A-Z]{2,6}[-/])")    # with its separator, which may have been misread as well
 
 
 class Word(NamedTuple):
@@ -137,8 +137,8 @@ def _repair_serials(prepared: np.ndarray, text: str, words: list) -> tuple:
     words = list(words)
     for i, word in enumerate(words):
         m = _MIXED_SERIAL.match(word.text)
-        # A prefix with no Latin letter or digit in it is Bangla and was read by the right pack already.
-        if not m or not any(c.isascii() and c.isalnum() for c in m["prefix"]):
+        # A head of Bangla characters and one separator (২০২৬/, ঢাকা-) was read by the right pack already.
+        if not m or all("\u0980" <= c <= "\u09ff" for c in m["head"][:-1]):
             continue
         english = _LATIN_PREFIX.match(_read_word(prepared, word.box, settings.ocr_langs))
         if english:

@@ -119,3 +119,9 @@ def test_a_repaired_serial_is_listed_as_repaired(monkeypatch):
                          "ben+eng": (text, 84.0, [word("চালানপত্র"), word("07-২০২৬-২৭২৫", 60.0)])})
     monkeypatch.setattr(image_ocr, "_read_word", lambda *a: "CH-202U-292¢")
     assert image_ocr.ocr_array(PAGE).unsure == ["CH-২০২৬-২৭২৫"]
+
+
+@pytest.mark.parametrize("misread", ["|৬-২০২৬-০০৪২", "৬//২০২৬-০০৪২", "||৬/-২০২৬-০০৪২", "/৪-২০২৬-০০৪২", "॥৬-২০২৬-০০৪২"])
+def test_a_prefix_misread_as_symbols_is_repaired_too(monkeypatch, misread):
+    text, _ = bangla_page(monkeypatch, misread, "INV-202U-00¢>")
+    assert text == "চালানপত্র নম্বর INV-২০২৬-০০৪২"
