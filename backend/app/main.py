@@ -6,7 +6,7 @@ import os
 import re
 import uuid
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import List, Optional
 
@@ -23,6 +23,7 @@ from app.extraction.normalize import (normalize_bin, normalize_currency, parse_a
 from app.processing.detect import detect_file_type
 from app.processing.types import ProcessingError
 from app.validation.rules import review_status, validate_invoice
+from app.validation.vat import assess
 
 log = logging.getLogger("docint.api")
 
@@ -221,7 +222,7 @@ def document_pages(doc_id: int, uid: int = Depends(current_user)):
 def document_invoices(doc_id: int, uid: int = Depends(current_user)):
     if not repo.get_document_for(uid, doc_id):
         raise HTTPException(404, "Document not found")
-    return repo.invoices_for_document(uid, doc_id)
+    return _with_vat(uid, repo.invoices_for_document(uid, doc_id))
 
 
 @app.post("/documents/{doc_id}/reprocess", status_code=202)
@@ -248,6 +249,16 @@ def reprocess_all_failed(uid: int = Depends(current_user)):
 
 
 # ---------------------------------------------------------------- invoices
+BANGLADESH = timezone(timedelta(hours=6))       # VAT deadlines are counted in local dates, not the server's
+
+
+def _with_vat(uid: int, invoices: list) -> list:
+    """Add the VAT credit result to each invoice. Worked out now, never stored."""
+    profile = repo.get_profile(uid)
+    today = datetime.now(BANGLADESH).date()
+    for inv in invoices:
+        inv["vat"] = assess(inv, profile, today)
+    return invoices
 @app.get("/invoices")
 def search_invoices(q: Optional[str] = None, supplier: Optional[str] = None, status: Optional[str] = None,
                     date_from: Optional[date] = None, date_to: Optional[date] = None,
@@ -262,7 +273,7 @@ def get_invoice(inv_id: int, uid: int = Depends(current_user)):
     inv = repo.get_invoice(inv_id, uid)
     if not inv:
         raise HTTPException(404, "Invoice not found")
-    return inv
+    return _with_vat(uid, [inv])[0]
 
 
 class LineItemIn(BaseModel):
@@ -332,7 +343,7 @@ def correct_invoice(inv_id: int, patch: InvoicePatch, uid: int = Depends(current
     issues = validate_invoice(merged, existing)
     status = "corrected" if not issues else "needs_review"
     repo.apply_correction(inv_id, changes, new_items, issues, status)
-    return repo.get_invoice(inv_id, uid)
+    return _with_vat(uid, [repo.get_invoice(inv_id, uid)])[0]
 
 
 @app.post("/invoices/{inv_id}/approve")
@@ -340,7 +351,7 @@ def approve_invoice(inv_id: int, uid: int = Depends(current_user)):
     if not repo.get_invoice(inv_id, uid):
         raise HTTPException(404, "Invoice not found")
     repo.set_review_status(inv_id, "ok")
-    return repo.get_invoice(inv_id, uid)
+    return _with_vat(uid, [repo.get_invoice(inv_id, uid)])[0]
 
 
 # ---------------------------------------------------------------- search & stats

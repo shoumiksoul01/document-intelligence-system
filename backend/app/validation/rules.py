@@ -10,6 +10,8 @@ TOLERANCE = Decimal("0.02")         # allowed rounding difference on a single co
 LOW_CONFIDENCE = 0.6
 REQUIRED = ["invoice_number", "invoice_date", "supplier_name", "total", "currency"]
 RECOMMENDED = ["customer_name"]
+# A Mushak 6.3 must also identify both parties, or its VAT cannot be claimed.
+MUSHAK_RECOMMENDED = ["supplier_bin", "supplier_address", "customer_bin", "customer_address"]
 
 
 @dataclass
@@ -40,7 +42,7 @@ def validate_invoice(inv, existing: list = None, today: date = None) -> list:
     for name in REQUIRED:
         if getattr(inv, name, None) in (None, ""):
             issues.append(Issue("missing_field", "error", name, f"Required field '{name}' is missing"))
-    for name in RECOMMENDED:
+    for name in RECOMMENDED + (MUSHAK_RECOMMENDED if mushak else []):
         if getattr(inv, name, None) in (None, ""):
             issues.append(Issue("missing_field", "warning", name, f"Field '{name}' is missing"))
 
