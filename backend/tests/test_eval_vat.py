@@ -49,3 +49,10 @@ def test_the_answer_key_stands_in_for_the_model_with_the_expected_shape():
     year, month, day = truth["invoice_date"].split("-")
     assert raw["invoice_date"]["evidence"] == f"{day}/{month}/{year}"
     assert raw["line_items"][0]["amount"] == truth["line_items"][0]["amount"]
+
+
+def test_a_value_the_scan_showed_unclearly_is_counted_as_sent_to_a_person():
+    truth = sample("none")
+    result = extracted(truth)
+    _, _, before, _ = run_eval.mushak_score(truth, result, [], unsure=[truth["invoice_number"]])
+    assert before == "check"

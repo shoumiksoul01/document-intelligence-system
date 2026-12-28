@@ -24,7 +24,7 @@ from decimal import Decimal
 from app.extraction.extractor import InvoiceResult, LineItem, extract_document
 from app.extraction.normalize import normalize_bin, numbers_in_text
 from app.processing.pipeline import process_file
-from app.validation.rules import review_status, validate_invoice
+from app.validation.rules import review_status, validate_invoice, unclear_values
 from app.validation.vat import assess
 from eval import generate_mushak
 
@@ -115,10 +115,11 @@ def run_ocr(data, limit=None, name="ocr"):
 
 
 # ---------------------------------------------------------------- full pipeline (needs the LLM)
+FLAGS = ("low_confidence", "extraction_warning", "unclear_scan", "unchecked_total", "unlikely_price")
 MUSHAK_FIELDS = ("supplier_bin", "supplier_address", "customer_bin", "customer_address", "sd_amount", "vat_rate")
 
 
-def mushak_score(truth, r, existing):
+def mushak_score(truth, r, existing, unsure=()):
     """(field -> correct, planted VAT result, result before any review, result once approved unchanged).
     The planted result assumes a person has looked, so it is compared with the approved one."""
     fields = {}
@@ -130,7 +131,7 @@ def mushak_score(truth, r, existing):
             fields[f] = plain(got or "") == plain(want or "")
         else:
             fields[f] = (got or Decimal("0")) == Decimal(want)
-    issues = validate_invoice(r, existing, today=generate_mushak.AS_OF)
+    issues = validate_invoice(r, existing, today=generate_mushak.AS_OF) + unclear_values(r, unsure)
     stored = dict(vars(r), review_status=review_status(issues), validation_errors=[vars(i) for i in issues], paid_by_bank=None)
     profile = {"bin": normalize_bin(generate_mushak.PROFILE["bin"])}
     before, approved = (assess(inv, profile, generate_mushak.AS_OF)["status"] for inv in (stored, stored | {"review_status": "ok"}))
@@ -219,12 +220,13 @@ def run_full(data, limit=None, sleep=4.0, llm=None, name="full"):
             a["fields"][f] += ok
         tp, npred, ntruth = line_item_counts(r.line_items, truth["line_items"])
         a["tp"] += tp; a["np"] += npred; a["nt"] += ntruth
+        unsure = [w for p in doc.pages for w in p.unsure]
         if truth.get("is_mushak63"):
-            a["mushak"].append(mushak_score(truth, r, a["seen"]))
+            a["mushak"].append(mushak_score(truth, r, a["seen"], unsure))
             a["seen"].append({"id": len(a["seen"]) + 1, "invoice_number": r.invoice_number, "supplier_name": r.supplier_name,
                               "total": r.total, "invoice_date": r.invoice_date})
-        issues = validate_invoice(r)
-        flagged = any(i.severity == "error" or i.rule in ("low_confidence", "extraction_warning") for i in issues)
+        issues = validate_invoice(r) + unclear_values(r, unsure)
+        flagged = any(i.severity == "error" or i.rule in FLAGS for i in issues)
         wrong = not all(correct.values())
         a["flagged"] += flagged
         a["wrong"] += wrong
@@ -241,6 +243,7 @@ def run_full(data, limit=None, sleep=4.0, llm=None, name="full"):
             "line_item_precision_pct": round(100 * prec, 1), "line_item_recall_pct": round(100 * rec, 1),
             "line_item_f1_pct": round(100 * 2 * prec * rec / (prec + rec), 1) if prec + rec else 0.0,
             "invoices_with_any_wrong_field": a["wrong"],
+            "right_invoices_sent_to_review_pct": pct(a["flagged"] - a["flagged_wrong"], n - a["wrong"]),
             "wrong_invoices_sent_to_review_pct": pct(a["flagged_wrong"], a["wrong"]),
             "time": timing(a["ms"]),
         } | (mushak_summary(a["mushak"]) if a["mushak"] else {})
