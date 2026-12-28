@@ -83,7 +83,7 @@ def _unb64(s: str) -> bytes:
 
 
 def make_token(user_id: int, now: float = None) -> str:
-    body = _b64(json.dumps({"uid": user_id, "exp": int((now or time.time()) + TOKEN_TTL_S)}, separators=(",", ":")).encode())
+    body = _b64(json.dumps({"uid": user_id, "exp": int((time.time() if now is None else now) + TOKEN_TTL_S)}, separators=(",", ":")).encode())
     sig = _b64(hmac.new(_secret(), body.encode(), hashlib.sha256).digest())
     return f"{body}.{sig}"
 
@@ -96,7 +96,7 @@ def read_token(token: str, now: float = None):
         if not hmac.compare_digest(sig, want):
             return None
         data = json.loads(_unb64(body))
-        if data["exp"] < (now or time.time()):
+        if data["exp"] < (time.time() if now is None else now):
             return None
         return int(data["uid"])
     except Exception:
@@ -111,7 +111,7 @@ class RateLimiter:
         self._lock = threading.Lock()
 
     def allow(self, key: str, limit: int, window: float, now: float = None) -> bool:
-        now = now or time.time()
+        now = time.time() if now is None else now
         with self._lock:
             q = self._hits[key]
             while q and q[0] <= now - window:
