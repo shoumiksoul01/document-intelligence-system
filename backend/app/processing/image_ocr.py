@@ -1,4 +1,6 @@
 """Image preprocessing and OCR (Tesseract)."""
+from functools import lru_cache
+
 import cv2
 import numpy as np
 import pytesseract
@@ -8,18 +10,42 @@ from app.core.config import settings
 from .types import PageResult, ProcessingError
 
 MIN_SIDE = 1000  # upscale small images; Tesseract works best around 300 DPI
+UNSURE_BELOW = 80     # clean English pages score 82-95, pages with Bangla on them 30-70
+BANGLA_PAGE_MODE = 4  # Tesseract reads Bangla forms better as one column of mixed text sizes than as one block
+BANGLA_SHARE = 0.1    # less Bangla than this in the second reading means it was an English page after all
 
 
 def preprocess(img: np.ndarray) -> np.ndarray:
-    """Grayscale, upscale, denoise, deskew and binarize a page image."""
+    """Grayscale, upscale, deskew, even out the lighting and remove table borders from a page image.
+
+    The page stays grayscale: Tesseract reads the soft edges of letters, which matters a lot for Bangla.
+    """
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
     h, w = gray.shape[:2]
     if max(h, w) < MIN_SIDE:
         scale = MIN_SIDE / max(h, w)
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-    gray = cv2.fastNlMeansDenoising(gray, None, h=12, templateWindowSize=7, searchWindowSize=21)
-    gray = _deskew(gray)
-    return cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 15)
+    return _remove_ruling_lines(_flatten_lighting(_deskew(gray)))
+
+
+def _flatten_lighting(gray: np.ndarray) -> np.ndarray:
+    """Divide by the estimated paper colour, so shadows in a photo become white again."""
+    paper = cv2.medianBlur(cv2.dilate(gray, np.ones((7, 7), np.uint8)), 31)    # the dilation wipes out the text
+    return cv2.divide(gray, paper, scale=255)
+
+
+def _remove_ruling_lines(gray: np.ndarray) -> np.ndarray:
+    """Paint over table borders. With them in place Tesseract loses most of the text inside the cells."""
+    _, ink = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+    h, w = ink.shape[:2]
+    lines = np.zeros_like(ink)
+    # Longer than any stroke of a letter, so only rules survive the opening.
+    # Bangla joins the letters of a word with a bar along the top, so a horizontal rule must be much longer than a word.
+    for size in ((max(200, w // 6), 1), (1, max(60, h // 40))):
+        lines |= cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, size))
+    cleaned = gray.copy()
+    cleaned[cv2.dilate(lines, np.ones((3, 3), np.uint8)) > 0] = 255
+    return cleaned
 
 
 def _deskew(gray: np.ndarray) -> np.ndarray:
@@ -40,14 +66,32 @@ def _deskew(gray: np.ndarray) -> np.ndarray:
 def ocr_array(img: np.ndarray, page_number: int = 1) -> PageResult:
     """OCR a BGR/gray numpy image. Returns text and mean word confidence (0-100)."""
     prepared = preprocess(img)
+    text, mean_conf = _read(prepared, settings.ocr_langs)
+    # Reading English pages with the Bangla pack too loses some accuracy, so only pages that need it get it.
+    if mean_conf < UNSURE_BELOW and _can_read(settings.ocr_bangla_langs):
+        second_text, second_conf = _read(prepared, settings.ocr_bangla_langs, BANGLA_PAGE_MODE)
+        if _bangla_share(second_text) >= BANGLA_SHARE:
+            text, mean_conf = second_text, second_conf
+
+    warnings = []
+    if not text:
+        warnings.append("No text detected")
+    elif mean_conf < 60:
+        warnings.append(f"Low OCR confidence ({mean_conf})")
+    return PageResult(page_number=page_number, text=text, method="ocr",
+                      ocr_confidence=mean_conf, warnings=warnings)
+
+
+def _read(prepared: np.ndarray, lang: str, page_mode: int = 6) -> tuple:
+    """One Tesseract pass. Returns (text with one line per printed line, mean word confidence)."""
     try:
         data = pytesseract.image_to_data(
-            prepared, lang=settings.ocr_langs, config="--psm 6", output_type=pytesseract.Output.DICT
+            prepared, lang=lang, config=f"--psm {page_mode}", output_type=pytesseract.Output.DICT
         )
     except pytesseract.TesseractError as e:
         raise ProcessingError(f"OCR failed: {e}")
 
-    words, confs, lines = [], [], {}
+    confs, lines = [], {}
     for i, word in enumerate(data["text"]):
         word = word.strip()
         conf = float(data["conf"][i])
@@ -56,17 +100,27 @@ def ocr_array(img: np.ndarray, page_number: int = 1) -> PageResult:
         key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
         lines.setdefault(key, []).append(word)
         confs.append(conf)
-        words.append(word)
 
     text = "\n".join(" ".join(ws) for _, ws in sorted(lines.items()))
-    mean_conf = round(sum(confs) / len(confs), 1) if confs else 0.0
-    warnings = []
-    if not words:
-        warnings.append("No text detected")
-    elif mean_conf < 60:
-        warnings.append(f"Low OCR confidence ({mean_conf})")
-    return PageResult(page_number=page_number, text=text, method="ocr",
-                      ocr_confidence=mean_conf, warnings=warnings)
+    return text, round(sum(confs) / len(confs), 1) if confs else 0.0
+
+
+@lru_cache(maxsize=1)
+def installed_languages() -> frozenset:
+    try:
+        return frozenset(pytesseract.get_languages())
+    except (pytesseract.TesseractError, pytesseract.TesseractNotFoundError):
+        return frozenset()
+
+
+def _can_read(langs: str) -> bool:
+    return bool(langs) and set(langs.split("+")) <= installed_languages()
+
+
+def _bangla_share(text: str) -> float:
+    """Share of the letters that are Bangla."""
+    letters = [c for c in text if c.isalpha()]
+    return sum("\u0980" <= c <= "\u09ff" for c in letters) / len(letters) if letters else 0.0
 
 
 def load_image(path: str) -> list:

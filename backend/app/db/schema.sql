@@ -15,6 +15,12 @@ CREATE TABLE users (
 );
 CREATE UNIQUE INDEX idx_users_email ON users (lower(email));
 
+CREATE TABLE business_profiles (
+    owner_id      BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    company_name  TEXT NOT NULL,
+    bin           TEXT NOT NULL                 -- 13 digits
+);
+
 CREATE TABLE documents (
     id              BIGSERIAL PRIMARY KEY,
     owner_id        BIGINT REFERENCES users(id) ON DELETE CASCADE,
@@ -60,6 +66,15 @@ CREATE TABLE invoices (
     tax              NUMERIC(14,2),
     total            NUMERIC(14,2),
     currency         CHAR(3),
+    -- Mushak 6.3 (Bangladesh VAT invoice) details; blank on other invoices
+    supplier_bin     TEXT,                          -- 13 digits, or as read when malformed
+    supplier_address TEXT,
+    customer_bin     TEXT,
+    customer_address TEXT,
+    sd_amount        NUMERIC(14,2),                 -- supplementary duty
+    vat_rate         NUMERIC(5,2),                  -- percent; the VAT amount itself is "tax"
+    is_mushak63      BOOLEAN NOT NULL DEFAULT FALSE,
+    paid_by_bank     BOOLEAN,                       -- the person's answer; NULL = not answered
     confidence       JSONB NOT NULL DEFAULT '{}',   -- per-field confidence
     source_snippets  JSONB NOT NULL DEFAULT '{}',   -- per-field evidence text
     review_status    TEXT NOT NULL DEFAULT 'pending', -- pending, ok, needs_review, corrected

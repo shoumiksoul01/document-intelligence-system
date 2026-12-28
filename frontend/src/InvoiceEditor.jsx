@@ -1,14 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { patchInvoice, approveInvoice } from './api.js'
-import { Icon, INVOICE_STATUS, Notice, Status, friendly, money } from './ui.jsx'
+import { answerPayment, patchInvoice, approveInvoice } from './api.js'
+import { Icon, INVOICE_STATUS, Notice, Status, VatBadge, formatBin, friendly, longDate, money } from './ui.jsx'
 
 const GROUPS = [
   ['Details', [['invoice_number', 'Invoice number'], ['invoice_date', 'Invoice date'], ['supplier_name', 'Supplier'], ['customer_name', 'Customer']]],
   ['Amounts', [['subtotal', 'Subtotal'], ['tax', 'Tax'], ['total', 'Total'], ['currency', 'Currency']]],
 ]
-const FIELDS = GROUPS.flatMap(([, f]) => f)
-const LABELS = Object.fromEntries(FIELDS)
-const NUMERIC = ['subtotal', 'tax', 'total']
+// Extra fields of a Mushak 6.3, the Bangladesh VAT invoice. The VAT amount itself is the "Tax" field above.
+const VAT_GROUP = ['VAT details (Mushak 6.3)', [['supplier_bin', 'Supplier BIN'], ['supplier_address', 'Supplier address'],
+  ['customer_bin', 'Buyer BIN'], ['customer_address', 'Buyer address'], ['sd_amount', 'Supplementary duty'], ['vat_rate', 'VAT rate (%)']]]
+const FIELDS = [...GROUPS, VAT_GROUP].flatMap(([, f]) => f)
+const LABELS = { ...Object.fromEntries(FIELDS), paid_by_bank: 'Paid through a bank' }
+const PAID = [[true, 'Yes'], [false, 'No'], [null, 'Not answered']]
+const NUMERIC = ['subtotal', 'tax', 'total', 'sd_amount', 'vat_rate']
+const BINS = ['supplier_bin', 'customer_bin']
 const LINE_COLS = [['description', 'Description'], ['quantity', 'Quantity'], ['unit_price', 'Unit price'], ['amount', 'Amount']]
 
 const str = (v) => (v === null || v === undefined ? '' : String(v))
@@ -21,7 +26,8 @@ const tidy = (key, v) => {
   // Money always shows two decimals, unless the value really has more.
   return Number(n.toFixed(2)) === n ? n.toFixed(2) : String(n)
 }
-const toForm = (inv) => Object.fromEntries(FIELDS.map(([k]) => [k, NUMERIC.includes(k) ? tidy(k, inv[k]) : str(inv[k])]))
+const shown = (k, v) => (BINS.includes(k) ? formatBin(v) : NUMERIC.includes(k) ? tidy(k, v) : str(v))
+const toForm = (inv) => Object.fromEntries(FIELDS.map(([k]) => [k, shown(k, inv[k])]))
 const toLines = (inv) => inv.line_items.map((li) => Object.fromEntries(LINE_COLS.map(([k]) => [k, tidy(k, li[k])])))
 
 // Backend messages name database fields; show the words used on screen.
@@ -94,6 +100,8 @@ export default function InvoiceEditor({ invoice, onChanged, setDirty, onFocusFie
     act('approve', () => approveInvoice(invoice.id), 'Approved.')
   }
 
+  const pay = (answer) => act('pay', () => answerPayment(invoice.id, answer), '')
+
   const setLine = (i, k, v) => setLines(lines.map((l, idx) => (idx === i ? { ...l, [k]: v } : l)))
 
   return (
@@ -108,6 +116,44 @@ export default function InvoiceEditor({ invoice, onChanged, setDirty, onFocusFie
           <Status status={invoice.review_status} labels={INVOICE_STATUS} />
         </div>
       </header>
+
+      {invoice.is_mushak63 && invoice.vat && (
+        <section className={`vat-result ${invoice.vat.status}`} aria-label="VAT credit">
+          <div className="vat-head">
+            <h3>VAT credit</h3>
+            <VatBadge status={invoice.vat.status} />
+            {invoice.vat.claim_by && invoice.vat.status !== 'at_risk' && <span className="claim-by">Claim by {longDate(invoice.vat.claim_by)}</span>}
+          </div>
+          {invoice.vat.reasons.length > 0 && (
+            <ul>
+              {invoice.vat.reasons.map((r, n) => (
+                <li key={n} className={r.level}>
+                  <span className="dot" aria-label={r.level === 'at_risk' ? 'Problem' : 'Warning'} />
+                  <span>{r.message}</span>
+                  {r.field && <button type="button" className="text-btn" onClick={() => jump(r.field)}>Show</button>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {invoice.vat.asks_payment && (
+            <div className="payment">
+              <span id={`paid-${invoice.id}`}>Was this paid through a bank or mobile banking?</span>
+              <div className="segments" role="group" aria-labelledby={`paid-${invoice.id}`}>
+                {PAID.map(([answer, label], n) => (
+                  <button key={label} type="button" data-field={n === 0 ? 'paid_by_bank' : undefined}
+                          aria-pressed={(invoice.paid_by_bank ?? null) === answer} disabled={!!saving || dirty}
+                          onClick={() => pay(answer)}>{label}</button>
+                ))}
+              </div>
+              {dirty && <small>Save or discard your changes first.</small>}
+            </div>
+          )}
+          <p className="hint">{invoice.vat.status === 'safe' ? 'Passed our checks.' : 'A screening check.'} This is not tax advice.</p>
+        </section>
+      )}
+      {!invoice.is_mushak63 && invoice.currency === 'BDT' && (
+        <p className="hint vat-none">Not a Mushak 6.3 VAT invoice, so there is no VAT credit check.</p>
+      )}
 
       {needsCheck && issues.length > 0 && (
         <section className="to-check">
@@ -126,7 +172,7 @@ export default function InvoiceEditor({ invoice, onChanged, setDirty, onFocusFie
       )}
 
       <form onSubmit={(e) => { e.preventDefault(); if (dirty && !saving) save() }}>
-        {GROUPS.map(([title, fields]) => (
+        {(invoice.is_mushak63 ? [...GROUPS, VAT_GROUP] : GROUPS).map(([title, fields]) => (
           <fieldset key={title}>
             <legend>{title}</legend>
             <div className="fields">
@@ -204,7 +250,7 @@ export default function InvoiceEditor({ invoice, onChanged, setDirty, onFocusFie
           <ul>
             {invoice.corrections.map((c, i) => (
               <li key={i}>
-                {c.field === 'line_items' ? 'Items were edited' : <>{LABELS[c.field] || c.field}: <s>{c.old_value ?? 'empty'}</s> changed to <strong>{c.new_value ?? 'empty'}</strong></>}
+                {c.field === 'line_items' ? 'Items were edited' : <>{LABELS[c.field] || c.field}: <s>{BINS.includes(c.field) ? formatBin(c.old_value) || 'empty' : c.old_value ?? 'empty'}</s> changed to <strong>{BINS.includes(c.field) ? formatBin(c.new_value) || 'empty' : c.new_value ?? 'empty'}</strong></>}
                 <small>{new Date(c.created_at).toLocaleString()}</small>
               </li>
             ))}

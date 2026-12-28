@@ -4,10 +4,14 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
 
+from app.extraction.normalize import norm_text
+
 TOLERANCE = Decimal("0.02")         # allowed rounding difference on a single comparison
 LOW_CONFIDENCE = 0.6
 REQUIRED = ["invoice_number", "invoice_date", "supplier_name", "total", "currency"]
 RECOMMENDED = ["customer_name"]
+# A Mushak 6.3 must also identify both parties, or its VAT cannot be claimed.
+MUSHAK_RECOMMENDED = ["supplier_bin", "supplier_address", "customer_bin", "customer_address"]
 
 
 @dataclass
@@ -23,7 +27,7 @@ def _close(a: Decimal, b: Decimal, extra: Decimal = Decimal("0")) -> bool:
 
 
 def _norm(s) -> str:
-    return "".join(ch for ch in str(s or "").lower() if ch.isalnum())
+    return norm_text(str(s or "")).replace(" ", "")
 
 
 def validate_invoice(inv, existing: list = None, today: date = None) -> list:
@@ -31,12 +35,14 @@ def validate_invoice(inv, existing: list = None, today: date = None) -> list:
     id, invoice_number, supplier_name, total, invoice_date for already-stored invoices."""
     issues = []
     today = today or date.today()
+    mushak = getattr(inv, "is_mushak63", False)
+    sd = getattr(inv, "sd_amount", None) or Decimal("0")         # supplementary duty, on Mushak invoices
 
     # 1. missing fields
     for name in REQUIRED:
         if getattr(inv, name, None) in (None, ""):
             issues.append(Issue("missing_field", "error", name, f"Required field '{name}' is missing"))
-    for name in RECOMMENDED:
+    for name in RECOMMENDED + (MUSHAK_RECOMMENDED if mushak else []):
         if getattr(inv, name, None) in (None, ""):
             issues.append(Issue("missing_field", "warning", name, f"Field '{name}' is missing"))
 
@@ -45,6 +51,8 @@ def validate_invoice(inv, existing: list = None, today: date = None) -> list:
         v = getattr(inv, name, None)
         if v is not None and v < 0:
             issues.append(Issue("negative_amount", "error", name, f"{name} is negative ({v})"))
+    if sd < 0:
+        issues.append(Issue("negative_amount", "error", "sd_amount", f"sd_amount is negative ({sd})"))
     if inv.total is not None and inv.total == 0:
         issues.append(Issue("zero_total", "warning", "total", "Total is zero"))
     if inv.tax is not None and inv.subtotal is not None and inv.subtotal > 0 and inv.tax > inv.subtotal:
@@ -63,7 +71,8 @@ def validate_invoice(inv, existing: list = None, today: date = None) -> list:
     for i, li in enumerate(inv.line_items, start=1):
         if li.quantity is not None and li.unit_price is not None and li.amount is not None:
             expected = (li.quantity * li.unit_price).quantize(Decimal("0.01"))
-            if not _close(expected, li.amount):
+            # A Mushak line may carry a discount, so it can be worth less than quantity x price, never more.
+            if not _close(expected, li.amount) and not (mushak and li.amount < expected):
                 issues.append(Issue("line_item_mismatch", "error", f"line_items[{i}]",
                                     f"Line {i}: {li.quantity} x {li.unit_price} = {expected}, but amount is {li.amount}"))
         if li.amount is not None:
@@ -81,16 +90,17 @@ def validate_invoice(inv, existing: list = None, today: date = None) -> list:
             issues.append(Issue("subtotal_mismatch", "error", "subtotal",
                                 f"Line items add up to {line_sum}, but subtotal is {inv.subtotal}"))
 
-    # 6. subtotal + tax vs total
+    # 6. subtotal + supplementary duty + tax vs total
     if inv.subtotal is not None and inv.total is not None:
         tax = inv.tax if inv.tax is not None else Decimal("0")
-        if not _close(inv.subtotal + tax, inv.total):
+        parts = f"Subtotal {inv.subtotal} + SD {sd} + tax {tax}" if sd else f"Subtotal {inv.subtotal} + tax {tax}"
+        if not _close(inv.subtotal + sd + tax, inv.total):
             issues.append(Issue("total_mismatch", "error", "total",
-                                f"Subtotal {inv.subtotal} + tax {tax} = {inv.subtotal + tax}, but total is {inv.total}"))
+                                f"{parts} = {inv.subtotal + sd + tax}, but total is {inv.total}"))
     elif inv.subtotal is None and inv.total is not None and line_amounts and inv.tax is not None:
-        if not _close(line_sum + inv.tax, inv.total, Decimal("0.01") * line_amounts):
+        if not _close(line_sum + sd + inv.tax, inv.total, Decimal("0.01") * line_amounts):
             issues.append(Issue("total_mismatch", "error", "total",
-                                f"Line items {line_sum} + tax {inv.tax} = {line_sum + inv.tax}, but total is {inv.total}"))
+                                f"Line items {line_sum} + duties and tax {sd + inv.tax} = {line_sum + sd + inv.tax}, but total is {inv.total}"))
 
     # 7. duplicates
     num, sup = _norm(inv.invoice_number), _norm(inv.supplier_name)

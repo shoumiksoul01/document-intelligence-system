@@ -12,6 +12,9 @@ class Settings:
     storage_dir: str = os.getenv("STORAGE_DIR", "./storage")
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "50"))
     ocr_langs: str = os.getenv("OCR_LANGS", "eng")
+    # A page read with low confidence is read again with these, and that reading is used if it is Bangla.
+    # Set to empty to turn the second reading off.
+    ocr_bangla_langs: str = os.getenv("OCR_BANGLA_LANGS", "ben+eng")
     # A PDF page with fewer characters than this is treated as scanned and sent to OCR.
     min_text_chars: int = int(os.getenv("MIN_TEXT_CHARS", "25"))
     ocr_dpi: int = int(os.getenv("OCR_DPI", "200"))

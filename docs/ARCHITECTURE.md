@@ -51,6 +51,7 @@ The SQL is in `backend/app/db/schema.sql`.
 ```mermaid
 erDiagram
     users ||--o{ documents : owns
+    users ||--o| business_profiles : "has"
     documents ||--o{ pages : has
     documents ||--o{ invoices : contains
     documents ||--o{ processing_events : logs
@@ -59,6 +60,11 @@ erDiagram
     invoices ||--o{ validation_errors : "flagged with"
     invoices ||--o{ corrections : "edited by"
 
+    business_profiles {
+        bigint owner_id PK
+        text company_name
+        text bin "13 digits"
+    }
     documents {
         bigint id PK
         text original_name
@@ -92,6 +98,11 @@ erDiagram
         jsonb confidence
         jsonb source_snippets
         text review_status
+        text supplier_bin "and customer_bin, both addresses"
+        numeric vat_rate
+        numeric sd_amount "supplementary duty"
+        text doc_type "mushak_6_3 or other"
+        boolean paid_by_bank "the person's answer"
     }
     line_items {
         bigint id PK
@@ -165,3 +176,23 @@ erDiagram
 | Field confidence below 0.6, or a value removed by the grounding check | warning |
 
 Any issue sends the invoice to the review queue.
+
+## VAT credit check
+
+For purchase invoices on form Mushak 6.3, `app/validation/vat.py` gives a status (`safe`, `check`, `at_risk`) and the
+reasons. It is a pure function of the invoice, the business profile and today's date in Bangladesh, and is worked out
+on each read instead of being stored, so it changes when a deadline passes or the profile is edited.
+
+| Checked | Result when it fails |
+|---|---|
+| Names, addresses and BINs of both parties are on the invoice | at risk (check, while nobody has reviewed it) |
+| The buyer BIN is yours | at risk |
+| The VAT amount matches the rate | at risk (check, while nobody has reviewed it) |
+| VAT and its rate are on the invoice, and the rate is 15% | check |
+| The claim period (six tax periods after the month of purchase) has not passed | at risk |
+| Above Tk 1 lakh, payment was through a bank or mobile banking | at risk if not, check if unanswered |
+| The same invoice is not already recorded | at risk (check if it only looks similar) |
+| The sums add up, and a person has reviewed anything flagged | check |
+
+The rules are a reading of adviser summaries of section 46 of the VAT and Supplementary Duty Act 2012 and need
+confirmation by a VAT professional.

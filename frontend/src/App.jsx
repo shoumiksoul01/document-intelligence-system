@@ -4,12 +4,14 @@ import Documents from './Documents.jsx'
 import DocumentDetail from './DocumentDetail.jsx'
 import ReviewQueue from './ReviewQueue.jsx'
 import Search from './Search.jsx'
+import Business from './Business.jsx'
 import { Icon, Notice, friendly } from './ui.jsx'
 
 const NAV = [
   ['documents', 'Documents', 'files'],
   ['review', 'To check', 'check'],
   ['search', 'Search', 'search'],
+  ['business', 'My business', 'business'],
 ]
 
 // The address bar holds the current screen (#/documents/12) so Back and Refresh work.
@@ -158,6 +160,7 @@ export default function App() {
                               onBack={() => go(route.page)} onOpenDoc={openDoc} setDirty={setDirty} onChanged={refreshStats} />
             : route.page === 'review' ? <ReviewQueue onOpenDoc={openDoc} />
             : route.page === 'search' ? <Search onOpenDoc={openDoc} />
+            : route.page === 'business' ? <Business />
             : <Documents onOpen={openDoc} />}
         </div>
       </main>

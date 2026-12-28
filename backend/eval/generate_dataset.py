@@ -101,6 +101,14 @@ def write_pdf(inv: dict, path: str):
     c.save()
 
 
+def add_noise(img: Image.Image, rng: random.Random, seed: int) -> Image.Image:
+    """Make a clean page look like a poor scan: slight rotation, grain and lower resolution."""
+    img = img.rotate(rng.uniform(-3, 3), fillcolor="white", resample=Image.BICUBIC)
+    arr = np.array(img).astype(np.int16)
+    arr = np.clip(arr + np.random.default_rng(seed).normal(0, 22, arr.shape), 0, 255).astype(np.uint8)
+    return Image.fromarray(arr).resize((img.width * 11 // 15, img.height * 11 // 15))
+
+
 def render_image(inv: dict, noisy: bool, rng: random.Random) -> Image.Image:
     lines = render_lines(inv)
     font = ImageFont.truetype(FONT_PATH, 30) if FONT_PATH else ImageFont.load_default()
@@ -111,10 +119,7 @@ def render_image(inv: dict, noisy: bool, rng: random.Random) -> Image.Image:
         dr.text((70, y), text, fill="black", font=font)
         y += 52
     if noisy:
-        img = img.rotate(rng.uniform(-3, 3), fillcolor="white", resample=Image.BICUBIC)
-        arr = np.array(img).astype(np.int16)
-        arr = np.clip(arr + np.random.default_rng(inv["_idx"]).normal(0, 22, arr.shape), 0, 255).astype(np.uint8)
-        img = Image.fromarray(arr).resize((1100, int(img.height * 1100 / img.width)))   # lower resolution
+        img = add_noise(img, rng, inv["_idx"])
     return img
 
 

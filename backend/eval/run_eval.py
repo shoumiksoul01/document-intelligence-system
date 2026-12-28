@@ -5,6 +5,9 @@
     python -m eval.run_eval validation --data ../data/generated        # no API key needed
     python -m eval.run_eval full       --data ../data/generated        # needs GEMINI_API_KEY
     python -m eval.run_eval report                                     # writes ../docs/EVALUATION.md
+    python -m eval.run_eval ocr --data ../data/mushak --name ocr_mushak   # Mushak samples (eval.generate_mushak)
+    python -m eval.run_eval full --data ../data/mushak --name full_mushak # adds the Mushak fields and VAT results
+    python -m eval.run_eval ceiling --data ../data/mushak --name vat_ceiling  # the same without a model or key
 """
 import argparse
 import copy
@@ -13,18 +16,42 @@ import os
 import random
 import statistics
 import time
+import unicodedata
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
 from app.extraction.extractor import InvoiceResult, LineItem, extract_document
-from app.extraction.normalize import norm_text, numbers_in_text
+from app.extraction.normalize import normalize_bin, numbers_in_text
 from app.processing.pipeline import process_file
-from app.validation.rules import validate_invoice
+from app.validation.rules import review_status, validate_invoice
+from app.validation.vat import assess
+from eval import generate_mushak
 
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "results")
 FIELDS = ["invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency"]
 AMOUNTS = {"subtotal", "tax", "total"}
+RECALL_TEXT = ("invoice_number", "supplier_name", "customer_name", "supplier_bin", "customer_bin",
+               "supplier_address", "customer_address")
+RECALL_AMOUNTS = ("subtotal", "total")
+MUSHAK_AMOUNTS = ("tax", "sd_amount")
+_ASCII_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+
+
+def plain(text) -> str:
+    """For scoring: letters, marks and digits of any script, Bangla digits written as 0-9.
+    (The app's norm_text keeps only a-z and 0-9, which would score every Bangla value as found.)"""
+    text = unicodedata.normalize("NFC", str(text)).translate(_ASCII_DIGITS).lower()
+    return "".join(c for c in text if unicodedata.category(c)[0] in "LMN")
+
+
+def recall_checks(truth: dict, text: str) -> dict:
+    """Which of the labelled values can be found in the extracted text. Blank labels are not counted."""
+    haystack, numbers = plain(text), numbers_in_text(text.translate(_ASCII_DIGITS))
+    checks = {f: plain(truth[f]) in haystack for f in RECALL_TEXT if truth.get(f)}
+    amounts = RECALL_AMOUNTS + (MUSHAK_AMOUNTS if truth.get("is_mushak63") else ())
+    checks |= {f: Decimal(truth[f]) in numbers for f in amounts if Decimal(truth.get(f) or 0)}
+    return checks
 
 
 def variant(rel: str) -> str:
@@ -55,9 +82,9 @@ def save(name, payload):
 
 
 # ---------------------------------------------------------------- OCR / parsing only
-def run_ocr(data, limit=None):
+def run_ocr(data, limit=None, name="ocr"):
     labels = load(data)
-    per_variant = defaultdict(lambda: {"files": 0, "ok": 0, "failed": 0, "ms": [], "recall_hits": 0, "recall_total": 0, "ocr_conf": []})
+    per_variant = defaultdict(lambda: {"files": 0, "ok": 0, "failed": 0, "ms": [], "fields": defaultdict(lambda: [0, 0]), "ocr_conf": []})
     errors = []
     for rel, truth in list(labels.items())[:limit]:
         v = per_variant[variant(rel)]
@@ -71,25 +98,53 @@ def run_ocr(data, limit=None):
             continue
         v["ms"].append((time.perf_counter() - t) * 1000)
         v["ok"] += 1
-        text, tnorm, nums = doc.full_text, norm_text(doc.full_text), numbers_in_text(doc.full_text)
         v["ocr_conf"] += [p.ocr_confidence for p in doc.pages if p.ocr_confidence is not None]
-        checks = [norm_text(truth["invoice_number"]) in tnorm, norm_text(truth["supplier_name"]) in tnorm,
-                  norm_text(truth["customer_name"]) in tnorm, Decimal(truth["total"]) in nums,
-                  Decimal(truth["subtotal"]) in nums]
-        v["recall_hits"] += sum(checks)
-        v["recall_total"] += len(checks)
+        for field, found in recall_checks(truth, doc.full_text).items():
+            v["fields"][field][0] += found
+            v["fields"][field][1] += 1
     out = {"mode": "ocr", "variants": {}, "errors": errors}
-    for name, v in per_variant.items():
-        out["variants"][name] = {"files": v["files"], "success_rate_pct": pct(v["ok"], v["files"]),
+    for variant_name, v in per_variant.items():
+        out["variants"][variant_name] = {"files": v["files"], "success_rate_pct": pct(v["ok"], v["files"]),
                                  "failure_rate_pct": pct(v["failed"], v["files"]),
-                                 "key_value_recall_pct": pct(v["recall_hits"], v["recall_total"]),
+                                 "key_value_recall_pct": pct(sum(h for h, _ in v["fields"].values()), sum(n for _, n in v["fields"].values())),
+                                 "field_recall_pct": {f: pct(h, n) for f, (h, n) in v["fields"].items()},
                                  "mean_ocr_confidence": round(statistics.mean(v["ocr_conf"]), 1) if v["ocr_conf"] else None,
                                  "time": timing(v["ms"])}
-    save("ocr", out)
+    save(name, out)
     return out
 
 
 # ---------------------------------------------------------------- full pipeline (needs the LLM)
+MUSHAK_FIELDS = ("supplier_bin", "supplier_address", "customer_bin", "customer_address", "sd_amount", "vat_rate")
+
+
+def mushak_score(truth, r, existing):
+    """(field -> correct, planted VAT result, result before any review, result once approved unchanged).
+    The planted result assumes a person has looked, so it is compared with the approved one."""
+    fields = {}
+    for f in MUSHAK_FIELDS:
+        got, want = getattr(r, f), truth.get(f)
+        if f.endswith("_bin"):
+            fields[f] = got == (normalize_bin(want) if want else None)
+        elif f.endswith("_address"):
+            fields[f] = plain(got or "") == plain(want or "")
+        else:
+            fields[f] = (got or Decimal("0")) == Decimal(want)
+    issues = validate_invoice(r, existing, today=generate_mushak.AS_OF)
+    stored = dict(vars(r), review_status=review_status(issues), validation_errors=[vars(i) for i in issues], paid_by_bank=None)
+    profile = {"bin": normalize_bin(generate_mushak.PROFILE["bin"])}
+    before, approved = (assess(inv, profile, generate_mushak.AS_OF)["status"] for inv in (stored, stored | {"review_status": "ok"}))
+    return fields, truth["expected_status"], before, approved
+
+
+def mushak_summary(rows):
+    """rows: what mushak_score returned for each processed sample of one variant."""
+    n = len(rows)
+    return {"mushak_field_accuracy_pct": {f: pct(sum(row[0][f] for row in rows), n) for f in MUSHAK_FIELDS},
+            "vat_result_correct_pct": pct(sum(want == approved for _, want, _, approved in rows), n),
+            "shown_safe_but_should_not_be": sum(want != "safe" and "safe" in (before, approved) for _, want, before, approved in rows),
+            "should_be_safe": sum(want == "safe" for _, want, _, _ in rows),
+            "safe_without_a_person": sum(want == "safe" and before == "safe" for _, want, before, _ in rows)}
 def same(field, pred, truth):
     if pred is None:
         return False
@@ -98,7 +153,7 @@ def same(field, pred, truth):
     if field == "invoice_date":
         return pred.isoformat() == truth
     if field in ("invoice_number", "supplier_name", "customer_name"):
-        return norm_text(str(pred)) == norm_text(truth)
+        return plain(pred) == plain(truth)
     return str(pred).upper() == truth.upper()
 
 
@@ -108,20 +163,38 @@ def line_item_counts(pred_items, truth_items):
     for p in pred_items:
         for t in remaining:
             if p.amount is not None and p.description and abs(p.amount - Decimal(t["amount"])) < Decimal("0.005") \
-                    and norm_text(p.description) == norm_text(t["description"]):
+                    and plain(p.description) == plain(t["description"]):
                 tp += 1
                 remaining.remove(t)
                 break
     return tp, len(pred_items), len(truth_items)
 
 
-def run_full(data, limit=None, sleep=4.0, llm=None):
+class AnswerKey:
+    """Stands in for the model and answers from the labels. What is still lost then is lost by OCR, the grounding
+    check or the rules, so this is the best the pipeline could do with a perfect model. Needs no API key."""
+    model = "answer key (no model)"
+
+    def use(self, truth):
+        self.truth = truth
+        return self
+
+    def complete_json(self, system, prompt):
+        t = self.truth
+        out = {f: {"value": t[f], "confidence": 1, "evidence": t[f]} for f in FIELDS + list(MUSHAK_FIELDS) if t.get(f)}
+        year, month, day = t["invoice_date"].split("-")
+        out["invoice_date"]["evidence"] = f"{day}/{month}/{year}"          # as printed on the page
+        out["line_items"] = [{k: li[k] for k in ("description", "quantity", "unit_price", "amount")} for li in t["line_items"]]
+        return out
+
+
+def run_full(data, limit=None, sleep=4.0, llm=None, name="full"):
     if llm is None:
         from app.extraction.llm import GeminiClient
         llm = GeminiClient()
     labels = load(data)
     agg = defaultdict(lambda: {"files": 0, "ok": 0, "failed": 0, "ms": [], "fields": defaultdict(int),
-                               "tp": 0, "np": 0, "nt": 0, "flagged": 0, "flagged_wrong": 0, "wrong": 0})
+                               "tp": 0, "np": 0, "nt": 0, "flagged": 0, "flagged_wrong": 0, "wrong": 0, "mushak": [], "seen": []})
     errors = []
     for rel, truth in list(labels.items())[:limit]:
         a = agg[variant(rel)]
@@ -129,7 +202,8 @@ def run_full(data, limit=None, sleep=4.0, llm=None):
         t = time.perf_counter()
         try:
             doc = process_file(os.path.join(data, rel))
-            results = extract_document([(p.page_number, p.text) for p in doc.pages], llm)
+            results = extract_document([(p.page_number, p.text) for p in doc.pages],
+                                       llm.use(truth) if isinstance(llm, AnswerKey) else llm)
             if not results:
                 raise RuntimeError("no invoice extracted")
         except Exception as e:
@@ -145,6 +219,10 @@ def run_full(data, limit=None, sleep=4.0, llm=None):
             a["fields"][f] += ok
         tp, npred, ntruth = line_item_counts(r.line_items, truth["line_items"])
         a["tp"] += tp; a["np"] += npred; a["nt"] += ntruth
+        if truth.get("is_mushak63"):
+            a["mushak"].append(mushak_score(truth, r, a["seen"]))
+            a["seen"].append({"id": len(a["seen"]) + 1, "invoice_number": r.invoice_number, "supplier_name": r.supplier_name,
+                              "total": r.total, "invoice_date": r.invoice_date})
         issues = validate_invoice(r)
         flagged = any(i.severity == "error" or i.rule in ("low_confidence", "extraction_warning") for i in issues)
         wrong = not all(correct.values())
@@ -153,10 +231,10 @@ def run_full(data, limit=None, sleep=4.0, llm=None):
         a["flagged_wrong"] += flagged and wrong
         time.sleep(sleep)
     out = {"mode": "full", "model": getattr(llm, "model", "custom"), "variants": {}, "errors": errors}
-    for name, a in agg.items():
+    for variant_name, a in agg.items():
         n = a["ok"]
         prec, rec = (a["tp"] / a["np"] if a["np"] else 0), (a["tp"] / a["nt"] if a["nt"] else 0)
-        out["variants"][name] = {
+        out["variants"][variant_name] = {
             "files": a["files"], "success_rate_pct": pct(a["ok"], a["files"]), "failure_rate_pct": pct(a["failed"], a["files"]),
             "field_accuracy_pct": {f: pct(a["fields"][f], n) for f in FIELDS},
             "overall_field_accuracy_pct": pct(sum(a["fields"].values()), n * len(FIELDS)),
@@ -165,8 +243,8 @@ def run_full(data, limit=None, sleep=4.0, llm=None):
             "invoices_with_any_wrong_field": a["wrong"],
             "wrong_invoices_sent_to_review_pct": pct(a["flagged_wrong"], a["wrong"]),
             "time": timing(a["ms"]),
-        }
-    save("full", out)
+        } | (mushak_summary(a["mushak"]) if a["mushak"] else {})
+    save(name, out)
     return out
 
 
@@ -271,18 +349,21 @@ def write_report(path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["ocr", "validation", "full", "report"])
+    ap.add_argument("mode", choices=["ocr", "validation", "full", "ceiling", "report"])
     ap.add_argument("--data", default="../data/generated")
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--name", help="results file name for the ocr and full modes")
     ap.add_argument("--sleep", type=float, default=4.0, help="seconds between LLM calls (free-tier rate limits)")
     ap.add_argument("--out", default="../docs/EVALUATION.md")
     a = ap.parse_args()
     if a.mode == "ocr":
-        print(json.dumps(run_ocr(a.data, a.limit), indent=1))
+        print(json.dumps(run_ocr(a.data, a.limit, a.name or "ocr"), indent=1))
+    elif a.mode == "ceiling":
+        print(json.dumps(run_full(a.data, a.limit, sleep=0, llm=AnswerKey(), name=a.name or "ceiling"), indent=1))
     elif a.mode == "validation":
         print(json.dumps(run_validation(a.data), indent=1))
     elif a.mode == "full":
-        print(json.dumps(run_full(a.data, a.limit, a.sleep), indent=1))
+        print(json.dumps(run_full(a.data, a.limit, a.sleep, name=a.name or "full"), indent=1))
     else:
         write_report(a.out)
 

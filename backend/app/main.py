@@ -3,24 +3,29 @@ import hashlib
 import logging
 import mimetypes
 import os
+import re
 import uuid
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 from app import auth
 from app.core.config import settings
 from app.db import repo
+from app.export import mushak61
 from app.extraction.extractor import InvoiceResult, LineItem
-from app.extraction.normalize import normalize_currency, parse_amount, parse_date, parse_quantity
+from app.extraction.normalize import (normalize_bin, normalize_currency, parse_amount, parse_date, parse_quantity,
+                                      parse_rate)
 from app.processing.detect import detect_file_type
 from app.processing.types import ProcessingError
 from app.validation.rules import review_status, validate_invoice
+from app.validation.vat import assess
 
 log = logging.getLogger("docint.api")
 
@@ -117,6 +122,29 @@ def me(uid: int = Depends(current_user)):
     return {"id": user["id"], "email": user["email"]}
 
 
+# ---------------------------------------------------------------- business details
+class Profile(BaseModel):
+    company_name: str
+    bin: str
+
+
+@app.get("/profile")
+def get_profile(uid: int = Depends(current_user)):
+    return repo.get_profile(uid) or {"company_name": None, "bin": None}
+
+
+@app.put("/profile")
+def save_profile(body: Profile, uid: int = Depends(current_user)):
+    name = body.company_name.strip()
+    number = normalize_bin(body.bin)
+    if not name or len(name) > 200:
+        raise HTTPException(422, "Type your business name (at most 200 characters).")
+    if not number or not re.fullmatch(r"[0-9]{13}", number):
+        raise HTTPException(422, "A BIN has 13 digits, written like 000000000-0000.")
+    repo.save_profile(uid, name, number)
+    return {"company_name": name, "bin": number}
+
+
 # ---------------------------------------------------------------- uploads
 @app.post("/documents", status_code=202)
 async def upload_documents(files: List[UploadFile] = File(...), uid: int = Depends(current_user)):
@@ -196,7 +224,7 @@ def document_pages(doc_id: int, uid: int = Depends(current_user)):
 def document_invoices(doc_id: int, uid: int = Depends(current_user)):
     if not repo.get_document_for(uid, doc_id):
         raise HTTPException(404, "Document not found")
-    return repo.invoices_for_document(uid, doc_id)
+    return _with_vat(uid, repo.invoices_for_document(uid, doc_id))
 
 
 @app.post("/documents/{doc_id}/reprocess", status_code=202)
@@ -223,13 +251,41 @@ def reprocess_all_failed(uid: int = Depends(current_user)):
 
 
 # ---------------------------------------------------------------- invoices
+BANGLADESH = timezone(timedelta(hours=6))       # VAT deadlines are counted in local dates, not the server's
+
+
+def _with_vat(uid: int, invoices: list) -> list:
+    """Add the VAT credit result to each invoice. Worked out now, never stored."""
+    profile = repo.get_profile(uid)
+    today = datetime.now(BANGLADESH).date()
+    for inv in invoices:
+        inv["vat"] = assess(inv, profile, today)
+    return invoices
+
+
+ALL_INVOICES = 100_000
+LIST_FIELDS = ("id", "document_id", "invoice_number", "invoice_date", "supplier_name", "customer_name", "total",
+               "currency", "review_status")
+
+
+def _listed(uid: int, rows: list) -> list:
+    """Rows for a list: the short fields, and the VAT result for Mushak invoices."""
+    return [{**{k: inv.get(k) for k in LIST_FIELDS}, "vat": inv["vat"] if inv.get("is_mushak63") else None}
+            for inv in _with_vat(uid, rows)]
+
+
 @app.get("/invoices")
 def search_invoices(q: Optional[str] = None, supplier: Optional[str] = None, status: Optional[str] = None,
                     date_from: Optional[date] = None, date_to: Optional[date] = None,
                     min_total: Optional[Decimal] = None, max_total: Optional[Decimal] = None,
-                    has_errors: Optional[bool] = None, limit: int = Query(50, le=200), offset: int = 0,
-                    uid: int = Depends(current_user)):
-    return repo.search_invoices(uid, q, supplier, status, date_from, date_to, min_total, max_total, has_errors, limit, offset)
+                    has_errors: Optional[bool] = None, vat: Optional[Literal["safe", "check", "at_risk"]] = None,
+                    limit: int = Query(50, le=200), offset: int = 0, uid: int = Depends(current_user)):
+    filters = (uid, q, supplier, status, date_from, date_to, min_total, max_total, has_errors)
+    if vat is None:
+        return _listed(uid, repo.search_invoices(*filters, limit, offset))
+    # The result is worked out on reading, not stored, so it is filtered here and paged afterwards.
+    rows = _listed(uid, repo.search_invoices(*filters, ALL_INVOICES, 0))
+    return [r for r in rows if r["vat"] and r["vat"]["status"] == vat][offset:offset + limit]
 
 
 @app.get("/invoices/{inv_id}")
@@ -237,7 +293,7 @@ def get_invoice(inv_id: int, uid: int = Depends(current_user)):
     inv = repo.get_invoice(inv_id, uid)
     if not inv:
         raise HTTPException(404, "Invoice not found")
-    return inv
+    return _with_vat(uid, [inv])[0]
 
 
 class LineItemIn(BaseModel):
@@ -256,14 +312,24 @@ class InvoicePatch(BaseModel):
     tax: Optional[str] = None
     total: Optional[str] = None
     currency: Optional[str] = None
+    supplier_bin: Optional[str] = None
+    supplier_address: Optional[str] = None
+    customer_bin: Optional[str] = None
+    customer_address: Optional[str] = None
+    sd_amount: Optional[str] = None
+    vat_rate: Optional[str] = None
     line_items: Optional[List[LineItemIn]] = None
 
 
 def _parse_field(name: str, raw):
     if raw is None or str(raw).strip() == "":
         return None
-    if name in ("subtotal", "tax", "total"):
+    if name in ("subtotal", "tax", "total", "sd_amount"):
         v = parse_amount(raw)
+    elif name == "vat_rate":
+        v = parse_rate(raw)
+    elif name in ("supplier_bin", "customer_bin"):
+        v = normalize_bin(raw)
     elif name == "invoice_date":
         v = parse_date(raw)[0]
     elif name == "currency":
@@ -287,7 +353,7 @@ def correct_invoice(inv_id: int, patch: InvoicePatch, uid: int = Depends(current
         new_items = [LineItem(li.description, parse_quantity(li.quantity), parse_amount(li.unit_price), parse_amount(li.amount))
                      for li in patch.line_items]
 
-    merged = InvoiceResult(inv["start_page"] or 1, inv["end_page"] or 1)
+    merged = InvoiceResult(inv["start_page"] or 1, inv["end_page"] or 1, is_mushak63=inv["is_mushak63"])
     for f in repo.EDITABLE:
         setattr(merged, f, changes[f] if f in changes else inv[f])
     merged.line_items = new_items if new_items is not None else [
@@ -297,7 +363,19 @@ def correct_invoice(inv_id: int, patch: InvoicePatch, uid: int = Depends(current
     issues = validate_invoice(merged, existing)
     status = "corrected" if not issues else "needs_review"
     repo.apply_correction(inv_id, changes, new_items, issues, status)
-    return repo.get_invoice(inv_id, uid)
+    return _with_vat(uid, [repo.get_invoice(inv_id, uid)])[0]
+
+
+class PaymentAnswer(BaseModel):
+    paid_by_bank: Optional[StrictBool]          # true, false, or null for "not answered"
+
+
+@app.put("/invoices/{inv_id}/payment")
+def answer_payment(inv_id: int, body: PaymentAnswer, uid: int = Depends(current_user)):
+    if not repo.get_invoice(inv_id, uid):
+        raise HTTPException(404, "Invoice not found")
+    repo.set_paid_by_bank(inv_id, body.paid_by_bank)
+    return _with_vat(uid, [repo.get_invoice(inv_id, uid)])[0]
 
 
 @app.post("/invoices/{inv_id}/approve")
@@ -305,7 +383,16 @@ def approve_invoice(inv_id: int, uid: int = Depends(current_user)):
     if not repo.get_invoice(inv_id, uid):
         raise HTTPException(404, "Invoice not found")
     repo.set_review_status(inv_id, "ok")
-    return repo.get_invoice(inv_id, uid)
+    return _with_vat(uid, [repo.get_invoice(inv_id, uid)])[0]
+
+
+# ---------------------------------------------------------------- export
+@app.get("/export/mushak61")
+def export_mushak61(month: Optional[str] = Query(None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"), uid: int = Depends(current_user)):
+    data = mushak61.build(_with_vat(uid, repo.mushak_invoices(uid)), month)
+    name = f"mushak-6.1-purchase-rows-{month or 'all'}.xlsx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 # ---------------------------------------------------------------- search & stats

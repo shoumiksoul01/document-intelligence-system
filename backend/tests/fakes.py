@@ -5,11 +5,13 @@ from decimal import Decimal as D
 
 
 class FakeRepo:
-    EDITABLE = ("invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency")
+    EDITABLE = ("invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency",
+                "supplier_bin", "supplier_address", "customer_bin", "customer_address", "sd_amount", "vat_rate")
 
     def __init__(self):
         self.users, self.docs, self.invoices, self.events, self.corrections = {}, {}, {}, [], []
         self.statuses = []
+        self.profiles = {}
         self.chunks = []          # (owner_id, document_id, text)
 
     # users
@@ -22,6 +24,11 @@ class FakeRepo:
 
     def get_user_by_email(self, email): return next((dict(u) for u in self.users.values() if u["email"].lower() == email.lower()), None)
     def get_user(self, i): return {k: v for k, v in self.users[i].items() if k != "password_hash"} if i in self.users else None
+
+    # business profile
+    def get_profile(self, owner_id): return dict(self.profiles[owner_id]) if owner_id in self.profiles else None
+    def save_profile(self, owner_id, company_name, business_bin):
+        self.profiles[owner_id] = {"company_name": company_name, "bin": business_bin}
 
     # documents
     def create_document(self, owner_id, name, path, file_type, mime, size, sha):
@@ -73,6 +80,11 @@ class FakeRepo:
         self.invoices[i]["validation_errors"] = [{"rule": x.rule, "severity": x.severity, "field": x.field, "message": x.message}
                                                  for x in issues]
 
+    def mushak_invoices(self, owner_id):
+        return [copy.deepcopy(v) for v in self.invoices.values() if v["is_mushak63"] and self._owns(owner_id, v)]
+
+    def set_paid_by_bank(self, i, answer): self.invoices[i]["paid_by_bank"] = answer
+
     def set_review_status(self, i, s): self.invoices[i]["review_status"] = s
     def search_invoices(self, owner_id, *a, **k): return [v for v in self.invoices.values() if self._owns(owner_id, v)]
 
@@ -90,6 +102,7 @@ def sample_invoice(**kw):
            "supplier_name": "Acme", "customer_name": "Care Guide", "subtotal": D("100.00"), "tax": D("10.00"), "total": D("110.00"),
            "currency": "USD", "review_status": "ok", "confidence": {}, "source_snippets": {},
            "line_items": [{"position": 1, "description": "A", "quantity": D("1"), "unit_price": D("100.00"), "amount": D("100.00")}],
-           "validation_errors": [], "corrections": []}
+           "validation_errors": [], "corrections": [], "supplier_bin": None, "supplier_address": None,
+           "customer_bin": None, "customer_address": None, "sd_amount": None, "vat_rate": None, "is_mushak63": False, "paid_by_bank": None}
     inv.update(kw)
     return inv

@@ -47,6 +47,21 @@ const invoices = [
     confidence: { invoice_number: 0.96, total: 0.97 }, source_snippets: {}, updated_at: iso(now()),
     line_items: [li(1, 'Cleaning service (monthly)', '3.0000', '1500.0000', '4500.00'), li(2, 'Laundry service', '1.0000', '3677.8500', '3677.85')],
     validation_errors: [], corrections: [] },
+  // A made-up Mushak 6.3, the Bangladesh VAT invoice.
+  { id: 4, document_id: 3, start_page: 3, end_page: 3, invoice_number: '2026/7528', invoice_date: '2026-10-06', supplier_name: 'শাপলা ডেমো ট্রেডার্স',
+    customer_name: 'সোনার তরী ডেমো এন্টারপ্রাইজ', subtotal: '12212.53', tax: '1831.88', total: '14044.41', currency: 'BDT', review_status: 'ok',
+    is_mushak63: true, supplier_bin: '9994084960303', supplier_address: '৪৫ পরীক্ষা এভিনিউ, মতিঝিল, ঢাকা', customer_bin: '9990001110101',
+    customer_address: '১২ নমুনা সড়ক, তেজগাঁও, ঢাকা', sd_amount: '0.00', vat_rate: '15.00',
+    confidence: {}, source_snippets: {}, updated_at: iso(now()),
+    line_items: [li(1, 'প্যাকিং কার্টন', '7.0000', '465.9700', '3261.79'), li(2, 'বৈদ্যুতিক তার', '4.0000', '1020.7200', '4082.88'), li(3, 'প্রিন্টার টোনার', '6.0000', '811.3100', '4867.86')],
+    validation_errors: [], corrections: [] },
+  { id: 5, document_id: 3, start_page: 4, end_page: 4, invoice_number: '2026/7531', invoice_date: '2026-11-18', supplier_name: 'Padmaful Test Supplies',
+    customer_name: 'Shonar Tori Demo Enterprise', subtotal: '120000.00', tax: '18000.00', total: '138000.00', currency: 'BDT', review_status: 'ok',
+    is_mushak63: true, supplier_bin: '9995550000202', supplier_address: '88 Demo Street, Agrabad, Chattogram', customer_bin: '9990001110101',
+    customer_address: '12 Sample Road, Tejgaon, Dhaka', sd_amount: '0.00', vat_rate: '15.00', paid_by_bank: null,
+    confidence: {}, source_snippets: {}, updated_at: iso(now()),
+    line_items: [li(1, 'Office chair', '20.0000', '6000.0000', '120000.00')],
+    validation_errors: [], corrections: [] },
 ]
 const eventsFor = (d) => {
   const ev = [{ id: 1, stage: 'upload', status: 'ok', duration_ms: null, detail: d.original_name }]
@@ -88,7 +103,7 @@ const pageText = (i) => [
 const pageSnapshot = new Map(invoices.map((i) => [i.document_id, pageText(i)]))   // edits must not rewrite the "scan"
 export const getPages = (id) => wait([{ page_number: 1, label: null, method: Number(id) === 2 ? 'ocr' : 'text_layer',
   ocr_confidence: Number(id) === 2 ? 71.4 : null, text: pageSnapshot.get(Number(id)) || 'Sample text for a newly uploaded demo file.' }])
-export const getDocInvoices = (id) => wait(invoices.filter((i) => i.document_id === Number(id)))
+export const getDocInvoices = (id) => wait(invoices.filter((i) => i.document_id === Number(id)).map(withVat))
 export const reprocess = (id) => {
   const d = docs.find((x) => x.id === Number(id))
   d.status = 'processing'; d.error_message = null; d.page_count = 4; d.pages_done = 0; d._start = now(); d._duration = 5000
@@ -111,19 +126,32 @@ export const uploadFiles = (files) => {
 }
 
 const pick = (i) => ({ id: i.id, document_id: i.document_id, invoice_number: i.invoice_number, invoice_date: i.invoice_date, supplier_name: i.supplier_name,
-  customer_name: i.customer_name, total: i.total, currency: i.currency, review_status: i.review_status })
+  customer_name: i.customer_name, total: i.total, currency: i.currency, review_status: i.review_status, vat: vatOf(i) })
+// A much reduced stand-in for the server's VAT check, enough to show the screens in the demo.
+const vatOf = (i) => {
+  if (!i.is_mushak63) return null
+  const reasons = []
+  if (!profile.bin) reasons.push({ code: 'no_profile', level: 'check', field: null, message: 'Add your BIN under My business so the buyer can be confirmed.' })
+  else if (profile.bin !== i.customer_bin) reasons.push({ code: 'buyer_bin_other', level: 'at_risk', field: 'customer_bin', message: 'The invoice is made out to a different BIN.' })
+  if (Number(i.total) > 100000 && i.paid_by_bank == null) reasons.push({ code: 'payment_unknown', level: 'check', field: 'paid_by_bank', message: 'Above Tk 100,000: was it paid through a bank or mobile banking?' })
+  if (Number(i.total) > 100000 && i.paid_by_bank === false) reasons.push({ code: 'paid_cash', level: 'at_risk', field: 'paid_by_bank', message: 'Above Tk 100,000 and not paid through a bank or mobile banking.' })
+  const status = reasons.some((r) => r.level === 'at_risk') ? 'at_risk' : reasons.length ? 'check' : 'safe'
+  return { status, reasons, claim_by: '2027-05-15', asks_payment: Number(i.total) > 100000 }
+}
+const withVat = (i) => ({ ...i, vat: vatOf(i) })
 export const searchInvoices = (p = {}) => wait(invoices.filter((i) => {
   const q = (p.q || '').toLowerCase()
   if (q && ![i.invoice_number, i.supplier_name, i.customer_name].some((v) => (v || '').toLowerCase().includes(q))) return false
   if (p.supplier && !(i.supplier_name || '').toLowerCase().includes(p.supplier.toLowerCase())) return false
   if (p.status && i.review_status !== p.status) return false
+  if (p.vat && vatOf(i)?.status !== p.vat) return false
   if (p.date_from && i.invoice_date < p.date_from) return false
   if (p.date_to && i.invoice_date > p.date_to) return false
   if (p.min_total && Number(i.total) < Number(p.min_total)) return false
   if (p.max_total && Number(i.total) > Number(p.max_total)) return false
   return true
 }).map(pick))
-export const getInvoice = (id) => wait(invoices.find((i) => i.id === Number(id)))
+export const getInvoice = (id) => wait(withVat(invoices.find((i) => i.id === Number(id))))
 
 export const patchInvoice = (id, body) => {
   const inv = invoices.find((i) => i.id === Number(id))
@@ -151,16 +179,34 @@ export const patchInvoice = (id, body) => {
   inv.updated_at = iso(now())
   const d = docs.find((x) => x.id === inv.document_id)
   if (d && d.status !== 'processing') d.status = invoices.some((i) => i.document_id === d.id && i.review_status === 'needs_review') ? 'needs_review' : 'done'
-  return wait(inv)
+  return wait(withVat(inv))
 }
+export const answerPayment = (id, paid_by_bank) => {
+  const inv = invoices.find((i) => i.id === Number(id))
+  const word = (v) => (v == null ? null : v ? 'yes' : 'no')
+  inv.corrections.push({ field: 'paid_by_bank', old_value: word(inv.paid_by_bank), new_value: word(paid_by_bank), created_at: iso(now()) })
+  inv.paid_by_bank = paid_by_bank
+  inv.updated_at = iso(now())
+  return wait(withVat(inv))
+}
+export const downloadPurchaseRows = () => Promise.reject(new Error('The demo has no server to make the file. Sign in to the real app to download it.'))
 export const approveInvoice = (id) => {
   const inv = invoices.find((i) => i.id === Number(id)); inv.review_status = 'ok'; inv.updated_at = iso(now())
   const d = docs.find((x) => x.id === inv.document_id)
   if (d && d.status !== 'processing') d.status = invoices.some((i) => i.document_id === d.id && i.review_status === 'needs_review') ? 'needs_review' : 'done'
-  return wait(inv)
+  return wait(withVat(inv))
 }
 export const semanticSearch = (q) => wait([
   { document_id: 1, page_number: 1, original_name: 'acme_invoice_0042.pdf', score: 0.82, content: 'Supplier: Acme Supplies Ltd. Item A 2 x 50.00 100.00. Hand sanitizer 500ml 1 x 25.00 25.00. Total: 137.50 USD' },
   { document_id: 3, page_number: 1, original_name: 'supplier_ledger.xlsx', score: 0.61, content: `Demo result for “${q}”: Cleaning service (monthly) 3 x 1500.00 = 4500.00, Laundry service 3677.85` },
 ])
 export const getStats = () => wait({ documents_by_status: {}, invoices_needing_review: invoices.filter((i) => i.review_status === 'needs_review').length })
+
+let profile = { company_name: null, bin: null }
+export const getProfile = () => wait(profile)
+export const saveProfile = ({ company_name, bin }) => {
+  const digits = String(bin).replace(/[\s-]/g, '')
+  if (!company_name.trim() || !/^\d{13}$/.test(digits)) return Promise.reject(new Error('422: A BIN has 13 digits, written like 000000000-0000.'))
+  profile = { company_name: company_name.trim(), bin: digits }
+  return wait(profile)
+}

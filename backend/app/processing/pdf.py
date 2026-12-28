@@ -4,6 +4,7 @@ Pages are handled one at a time so a 1000-page file never has to sit in memory,
 and a single bad page does not fail the whole document.
 """
 import os
+import re
 import subprocess
 import tempfile
 from typing import Callable, Iterator, Optional
@@ -13,8 +14,17 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
 from app.core.config import settings
-from .image_ocr import ocr_array
+from .image_ocr import installed_languages, ocr_array
 from .types import PageResult, ProcessingError
+
+
+# A Bangla vowel sign or hasanta belongs after a consonant, so it can never begin a word.
+_ORPHAN_SIGN = re.compile(r"(?<!\S)[\u09be-\u09cd]")
+
+
+def has_broken_bangla(text: str) -> bool:
+    """True when a text layer holds Bangla in drawing order instead of typing order."""
+    return len(_ORPHAN_SIGN.findall(text)) >= 2
 
 
 def open_pdf(path: str) -> PdfReader:
@@ -63,7 +73,8 @@ def process_page(reader: PdfReader, path: str, page_number: int) -> PageResult:
         text = (reader.pages[page_number - 1].extract_text() or "").strip()
     except Exception as e:  # a bad text layer should lead to OCR, not a crash
         text = ""
-    if len(text) >= settings.min_text_chars:
+    unreadable = has_broken_bangla(text) and "ben" in installed_languages()
+    if len(text) >= settings.min_text_chars and not unreadable:
         return PageResult(page_number=page_number, text=text, method="text_layer")
     try:
         result = ocr_array(render_page(path, page_number), page_number)

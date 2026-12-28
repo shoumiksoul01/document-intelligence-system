@@ -26,8 +26,9 @@ link with "anyone with the link", and put the link in the README. Speak in your 
 | 5:00 | Correct a value, press Save changes | Show the change history and that the problems disappear. |
 | 5:30 | Failed document: Try again | Show the failed corrupted file, its error message and the Try again button. |
 | 6:00 | Search screen | Keyword and filters, then a semantic search described in plain words. |
+| 6:15 | My business, then a Mushak 6.3 invoice | Save the BIN. Show Safe to claim, Needs checking and At risk with their reasons, then download a month as Excel. Say it is a screening aid, not tax advice. |
 | 6:30 | `EVALUATION.md` | Read the measured numbers honestly, including what failed and why (for example the ৳ symbol OCR problem). |
-| 7:00 | Close | Limitations: shared API key, synthetic evaluation data, no document-to-document comparison yet. What you would do next. |
+| 7:00 | Close | Limitations: VAT rules not yet confirmed by a professional, synthetic evaluation data, no document-to-document comparison yet. What you would do next. |
 
 ## Tips
 

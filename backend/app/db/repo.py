@@ -11,7 +11,8 @@ from psycopg.rows import dict_row
 from app.core.config import settings
 
 EDITABLE = ("invoice_number", "invoice_date", "supplier_name", "customer_name",
-            "subtotal", "tax", "total", "currency")
+            "subtotal", "tax", "total", "currency",
+            "supplier_bin", "supplier_address", "customer_bin", "customer_address", "sd_amount", "vat_rate")
 
 
 def _dsn() -> str:
@@ -59,6 +60,19 @@ def get_user_by_email(email):
 def get_user(user_id):
     with conn() as c:
         return c.execute("SELECT id, email, created_at FROM users WHERE id=%s", (user_id,)).fetchone()
+
+
+# ---------- business profile ----------
+def get_profile(owner_id):
+    with conn() as c:
+        return c.execute("SELECT company_name, bin FROM business_profiles WHERE owner_id=%s", (owner_id,)).fetchone()
+
+
+def save_profile(owner_id, company_name, business_bin):
+    with conn() as c:
+        c.execute("""INSERT INTO business_profiles (owner_id, company_name, bin) VALUES (%s,%s,%s)
+                     ON CONFLICT (owner_id) DO UPDATE SET company_name=EXCLUDED.company_name, bin=EXCLUDED.bin""",
+                  (owner_id, company_name, business_bin))
 
 
 # ---------- documents ----------
@@ -186,10 +200,13 @@ def save_invoice(doc_id, r, issues, review_status):
     with conn() as c:
         row = c.execute(
             """INSERT INTO invoices (document_id, start_page, end_page, invoice_number, invoice_date, supplier_name,
-                   customer_name, subtotal, tax, total, currency, confidence, source_snippets, review_status)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                   customer_name, subtotal, tax, total, currency, confidence, source_snippets, review_status,
+                   supplier_bin, supplier_address, customer_bin, customer_address, sd_amount, vat_rate, is_mushak63)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (doc_id, r.start_page, r.end_page, r.invoice_number, r.invoice_date, r.supplier_name, r.customer_name,
-             r.subtotal, r.tax, r.total, r.currency, json.dumps(r.confidence), json.dumps(r.evidence), review_status)).fetchone()
+             r.subtotal, r.tax, r.total, r.currency, json.dumps(r.confidence), json.dumps(r.evidence), review_status,
+             r.supplier_bin, r.supplier_address, r.customer_bin, r.customer_address, r.sd_amount, r.vat_rate,
+             r.is_mushak63)).fetchone()
         inv_id = row["id"]
         for pos, li in enumerate(r.line_items, start=1):
             c.execute("INSERT INTO line_items (invoice_id, position, description, quantity, unit_price, amount) VALUES (%s,%s,%s,%s,%s,%s)",
@@ -223,6 +240,19 @@ def invoices_for_document(owner_id, doc_id):
     return [x for x in (get_invoice(i, owner_id) for i in ids) if x]
 
 
+def mushak_invoices(owner_id):
+    """Every Mushak 6.3 invoice of one person, with items and issues, for the VAT export."""
+    with conn() as c:
+        rows = c.execute("""SELECT i.* FROM invoices i JOIN documents d ON d.id = i.document_id
+                            WHERE d.owner_id=%s AND i.is_mushak63 ORDER BY i.invoice_date, i.id""", (owner_id,)).fetchall()
+        _add_issues(c, rows)
+        items = {r["id"]: r.setdefault("line_items", []) for r in rows}
+        for li in c.execute("""SELECT invoice_id, position, description, quantity, unit_price, amount FROM line_items
+                               WHERE invoice_id = ANY(%s) ORDER BY invoice_id, position""", (list(items),)).fetchall():
+            items[li.pop("invoice_id")].append(li)
+        return rows
+
+
 def apply_correction(inv_id, changes: dict, line_items, issues, review_status):
     """changes: {field: new_value}. Logs every changed field, replaces line items if given, rewrites issues."""
     with conn() as c:
@@ -243,6 +273,18 @@ def apply_correction(inv_id, changes: dict, line_items, issues, review_status):
         _write_issues(c, inv_id, issues)
         c.execute("UPDATE invoices SET review_status=%s, updated_at=now() WHERE id=%s", (review_status, inv_id))
         _refresh_document_status(c, inv_id)
+
+
+def set_paid_by_bank(inv_id, answer):
+    """The person's answer (True, False or None). Logged like a correction; the review status is not touched."""
+    words = {True: "yes", False: "no", None: None}
+    with conn() as c:
+        old = c.execute("SELECT paid_by_bank FROM invoices WHERE id=%s FOR UPDATE", (inv_id,)).fetchone()
+        if not old or old["paid_by_bank"] is answer:
+            return
+        c.execute("INSERT INTO corrections (invoice_id, field, old_value, new_value) VALUES (%s,'paid_by_bank',%s,%s)",
+                  (inv_id, words[old["paid_by_bank"]], words[answer]))
+        c.execute("UPDATE invoices SET paid_by_bank=%s, updated_at=now() WHERE id=%s", (answer, inv_id))
 
 
 def set_review_status(inv_id, status):
@@ -289,13 +331,24 @@ def search_invoices(owner_id, q=None, supplier=None, status=None, date_from=None
     if has_errors is True:
         where.append("EXISTS (SELECT 1 FROM validation_errors v WHERE v.invoice_id=i.id AND v.severity='error' AND NOT v.resolved)")
     sql = f"""SELECT DISTINCT i.id, i.document_id, i.invoice_number, i.invoice_date, i.supplier_name, i.customer_name,
-                     i.total, i.currency, i.review_status
+                     i.total, i.currency, i.review_status, i.is_mushak63, i.subtotal, i.tax, i.sd_amount, i.vat_rate,
+                     i.supplier_bin, i.supplier_address, i.customer_bin, i.customer_address, i.paid_by_bank
               FROM invoices i
               JOIN documents d ON d.id = i.document_id
               LEFT JOIN pages p ON p.document_id=i.document_id AND p.page_number BETWEEN COALESCE(i.start_page,1) AND COALESCE(i.end_page,999999)
               WHERE {' AND '.join(where)} ORDER BY i.id DESC LIMIT %s OFFSET %s"""
     with conn() as c:
-        return c.execute(sql, args + [limit, offset]).fetchall()
+        rows = c.execute(sql, args + [limit, offset]).fetchall()
+        _add_issues(c, rows)
+        return rows
+
+
+def _add_issues(c, rows):
+    """Give each listed invoice its validation issues, in one query."""
+    found = {r["id"]: r.setdefault("validation_errors", []) for r in rows}
+    for e in c.execute("""SELECT invoice_id, rule, severity, field, message FROM validation_errors
+                          WHERE invoice_id = ANY(%s) ORDER BY id""", (list(found),)).fetchall():
+        found[e.pop("invoice_id")].append(e)
 
 
 def semantic_search(owner_id, embedding, limit=10):
