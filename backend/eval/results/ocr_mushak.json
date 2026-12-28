@@ -47,10 +47,10 @@
    },
    "mean_ocr_confidence": 91.2,
    "time": {
-    "mean_s": 0.57,
-    "p50_s": 0.57,
-    "p95_s": 0.62,
-    "total_s": 9.1
+    "mean_s": 0.58,
+    "p50_s": 0.6,
+    "p95_s": 0.63,
+    "total_s": 9.3
    }
   },
   "en_scan_noisy": {
@@ -71,12 +71,12 @@
     "tax": 100.0,
     "sd_amount": 100.0
    },
-   "mean_ocr_confidence": 90.4,
+   "mean_ocr_confidence": 90.1,
    "time": {
-    "mean_s": 0.53,
-    "p50_s": 0.54,
-    "p95_s": 0.57,
-    "total_s": 8.5
+    "mean_s": 0.54,
+    "p50_s": 0.55,
+    "p95_s": 0.6,
+    "total_s": 8.6
    }
   },
   "bn_digital": {
@@ -109,52 +109,52 @@
    "files": 16,
    "success_rate_pct": 100.0,
    "failure_rate_pct": 0.0,
-   "key_value_recall_pct": 0.0,
+   "key_value_recall_pct": 95.6,
    "field_recall_pct": {
-    "invoice_number": 0.0,
-    "supplier_name": 0.0,
-    "customer_name": 0.0,
-    "supplier_bin": 0.0,
-    "customer_bin": 0.0,
-    "supplier_address": 0.0,
-    "customer_address": 0.0,
-    "subtotal": 0.0,
-    "total": 0.0,
-    "tax": 0.0,
-    "sd_amount": 0.0
+    "invoice_number": 62.5,
+    "supplier_name": 100.0,
+    "customer_name": 93.8,
+    "supplier_bin": 100.0,
+    "customer_bin": 100.0,
+    "supplier_address": 100.0,
+    "customer_address": 100.0,
+    "subtotal": 100.0,
+    "total": 100.0,
+    "tax": 100.0,
+    "sd_amount": 100.0
    },
-   "mean_ocr_confidence": 32.9,
+   "mean_ocr_confidence": 85.5,
    "time": {
-    "mean_s": 0.61,
-    "p50_s": 0.61,
-    "p95_s": 0.67,
-    "total_s": 9.8
+    "mean_s": 1.33,
+    "p50_s": 1.32,
+    "p95_s": 1.46,
+    "total_s": 21.3
    }
   },
   "bn_scan_noisy": {
    "files": 16,
    "success_rate_pct": 100.0,
    "failure_rate_pct": 0.0,
-   "key_value_recall_pct": 0.0,
+   "key_value_recall_pct": 86.9,
    "field_recall_pct": {
-    "invoice_number": 0.0,
-    "supplier_name": 0.0,
-    "customer_name": 0.0,
-    "supplier_bin": 0.0,
-    "customer_bin": 0.0,
-    "supplier_address": 0.0,
-    "customer_address": 0.0,
-    "subtotal": 0.0,
-    "total": 0.0,
-    "tax": 0.0,
-    "sd_amount": 0.0
+    "invoice_number": 68.8,
+    "supplier_name": 93.8,
+    "customer_name": 100.0,
+    "supplier_bin": 100.0,
+    "customer_bin": 100.0,
+    "supplier_address": 100.0,
+    "customer_address": 100.0,
+    "subtotal": 81.2,
+    "total": 62.5,
+    "tax": 62.5,
+    "sd_amount": 100.0
    },
-   "mean_ocr_confidence": 33.1,
+   "mean_ocr_confidence": 81.3,
    "time": {
-    "mean_s": 0.59,
-    "p50_s": 0.58,
-    "p95_s": 0.65,
-    "total_s": 9.4
+    "mean_s": 1.33,
+    "p50_s": 1.33,
+    "p95_s": 1.5,
+    "total_s": 21.3
    }
   },
   "mixed_digital": {
@@ -187,33 +187,33 @@
    "files": 16,
    "success_rate_pct": 100.0,
    "failure_rate_pct": 0.0,
-   "key_value_recall_pct": 100.0,
+   "key_value_recall_pct": 97.5,
    "field_recall_pct": {
     "invoice_number": 100.0,
-    "supplier_name": 100.0,
+    "supplier_name": 93.8,
     "customer_name": 100.0,
     "supplier_bin": 100.0,
     "customer_bin": 100.0,
-    "supplier_address": 100.0,
+    "supplier_address": 86.7,
     "customer_address": 100.0,
-    "subtotal": 100.0,
+    "subtotal": 93.8,
     "total": 100.0,
     "tax": 100.0,
     "sd_amount": 100.0
    },
-   "mean_ocr_confidence": 61.3,
+   "mean_ocr_confidence": 89.8,
    "time": {
-    "mean_s": 0.55,
-    "p50_s": 0.54,
-    "p95_s": 0.58,
-    "total_s": 8.7
+    "mean_s": 1.24,
+    "p50_s": 1.27,
+    "p95_s": 1.37,
+    "total_s": 19.9
    }
   },
   "mixed_scan_noisy": {
    "files": 16,
    "success_rate_pct": 100.0,
    "failure_rate_pct": 0.0,
-   "key_value_recall_pct": 100.0,
+   "key_value_recall_pct": 99.4,
    "field_recall_pct": {
     "invoice_number": 100.0,
     "supplier_name": 100.0,
@@ -222,17 +222,17 @@
     "customer_bin": 100.0,
     "supplier_address": 100.0,
     "customer_address": 100.0,
-    "subtotal": 100.0,
+    "subtotal": 93.8,
     "total": 100.0,
     "tax": 100.0,
     "sd_amount": 100.0
    },
-   "mean_ocr_confidence": 59.0,
+   "mean_ocr_confidence": 86.9,
    "time": {
-    "mean_s": 0.53,
-    "p50_s": 0.54,
-    "p95_s": 0.56,
-    "total_s": 8.4
+    "mean_s": 1.25,
+    "p50_s": 1.26,
+    "p95_s": 1.42,
+    "total_s": 20.0
    }
   }
  },

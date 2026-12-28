@@ -148,7 +148,9 @@ Pages are handled one at a time and the database has indexes for the searches th
 ## Known limitations
 
 - OCR can misread the ৳ sign as a digit, so amounts printed with ৳ may be rejected by the grounding check and sent to
-  review. Setting `OCR_LANGS=eng+ben` may help. Check the evaluation report for what was measured.
+  review.
+- A scanned page that reads with low confidence is read again with the Bangla pack (`OCR_BANGLA_LANGS`). A mostly
+  English page with a few Bangla words can read confidently and skip that second reading.
 - The evaluation dataset is synthetic with two layouts. Real invoices will be harder.
 - Authentication is a single shared API key. There are no user accounts, rate limiting or HTTPS in this version.
 - Comparing documents against each other (PDF to PDF, PDF to Excel) is not built. Only duplicate detection across stored invoices exists.

@@ -19,7 +19,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - name: System packages (OCR and PDF rendering)
-        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr poppler-utils libgl1
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-ben fonts-noto-core poppler-utils libgl1
       - name: Python packages
         run: pip install -r requirements.txt
       - name: Run tests
