@@ -1,6 +1,5 @@
 """REST API. Heavy work (OCR, LLM, embeddings) runs as a background job (app.jobs), never inside a request."""
 import hashlib
-import hmac
 import logging
 import mimetypes
 import os
@@ -10,10 +9,11 @@ from datetime import date
 from decimal import Decimal
 from typing import List, Optional
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from app import auth
 from app.core.config import settings
 from app.db import repo
 from app.extraction.extractor import InvoiceResult, LineItem
@@ -32,6 +32,7 @@ async def lifespan(_app):
         from app import jobs
         from app.db import init
         init.ensure_schema()
+        auth.configure_secret(repo.get_or_create_secret())
         jobs.recover_pending()
     except Exception:
         log.exception("startup tasks failed (is the database reachable?)")
@@ -43,9 +44,22 @@ app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "http
                    allow_methods=["*"], allow_headers=["*"])
 
 
-def require_key(x_api_key: str = Header(default="")):
-    if not hmac.compare_digest(x_api_key.encode(), settings.api_key.encode()):
-        raise HTTPException(401, "Invalid or missing API key")
+def current_user(authorization: str = Header(default="")) -> int:
+    """The signed-in user's id, from an `Authorization: Bearer <token>` header."""
+    scheme, _, token = authorization.partition(" ")
+    uid = auth.read_token(token.strip()) if scheme.lower() == "bearer" else None
+    if uid is None:
+        raise HTTPException(401, "Please sign in again.")
+    return uid
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")
+    return (fwd.split(",")[0].strip() if fwd else "") or (request.client.host if request.client else "unknown")
+
+
+def _too_many(msg="Too many attempts. Wait a few minutes and try again."):
+    return HTTPException(429, msg)
 
 
 def enqueue(doc_id: int):
@@ -58,15 +72,70 @@ def health():
     return {"status": "ok"}
 
 
+# ---------------------------------------------------------------- accounts
+class Credentials(BaseModel):
+    email: str
+    password: str
+
+
+def _session(user) -> dict:
+    return {"token": auth.make_token(user["id"]), "user": {"id": user["id"], "email": user["email"]}}
+
+
+@app.post("/auth/signup", status_code=201)
+def signup(body: Credentials, request: Request):
+    ip = _client_ip(request)
+    if not (auth.limiter.allow(f"signup:{ip}", 5, 3600) and auth.limiter.allow("signup:all", 100, 3600)):
+        raise _too_many("Too many new accounts right now. Try again later.")
+    email = auth.normalize_email(body.email)
+    problem = auth.check_credentials_shape(email, body.password)
+    if problem:
+        raise HTTPException(422, problem)
+    user = repo.create_user(email, auth.hash_password(body.password))
+    if user is None:
+        raise HTTPException(409, "An account with this email already exists. Sign in instead.")
+    return _session(user)
+
+
+@app.post("/auth/login")
+def login(body: Credentials, request: Request):
+    email = auth.normalize_email(body.email)
+    if not (auth.limiter.allow(f"login-ip:{_client_ip(request)}", 20, 900) and auth.limiter.allow(f"login:{email}", 8, 900)):
+        raise _too_many()
+    user = repo.get_user_by_email(email) if len(email) <= 254 and len(body.password) <= auth.MAX_PASSWORD else None
+    ok = auth.verify_password(body.password, user["password_hash"] if user else auth.DUMMY_HASH)
+    if not (user and ok):
+        raise HTTPException(401, "Incorrect email or password.")
+    return _session(user)
+
+
+@app.get("/auth/me")
+def me(uid: int = Depends(current_user)):
+    user = repo.get_user(uid)
+    if not user:
+        raise HTTPException(401, "Please sign in again.")
+    return {"id": user["id"], "email": user["email"]}
+
+
 # ---------------------------------------------------------------- uploads
-@app.post("/documents", status_code=202, dependencies=[Depends(require_key)])
-async def upload_documents(files: List[UploadFile] = File(...)):
+@app.post("/documents", status_code=202)
+async def upload_documents(files: List[UploadFile] = File(...), uid: int = Depends(current_user)):
     """Accept several files at once. Each one is checked, stored and queued independently."""
+    if len(files) > settings.max_files_per_request:
+        raise HTTPException(400, f"Upload at most {settings.max_files_per_request} files at a time.")
     os.makedirs(settings.storage_dir, exist_ok=True)
     limit = settings.max_upload_mb * 1024 * 1024
     accepted, rejected = [], []
+    # Room left for this person, and in the demo as a whole today (each document costs Gemini calls).
+    room = min(settings.max_docs_per_user - repo.count_documents(uid),
+               settings.max_uploads_per_day - repo.count_uploads_since_hours(24))
     for f in files:
         name = os.path.basename(f.filename or "unnamed")
+        if len(accepted) >= room:
+            rejected.append({"filename": name, "error": (
+                f"Limit reached: at most {settings.max_docs_per_user} documents per account, "
+                f"and {settings.max_uploads_per_day} uploads a day across the demo.")})
+            continue
         ext = os.path.splitext(name)[1].lower()
         stored = os.path.join(settings.storage_dir, f"{uuid.uuid4().hex}{ext}")   # never trust the client's name
         h, size = hashlib.sha256(), 0
@@ -84,8 +153,8 @@ async def upload_documents(files: List[UploadFile] = File(...)):
                 os.remove(stored)
             rejected.append({"filename": name, "error": str(e)})
             continue
-        dup = repo.find_by_hash(h.hexdigest())
-        doc = repo.create_document(name, stored, file_type, mimetypes.guess_type(name)[0], size, h.hexdigest())
+        dup = repo.find_by_hash(uid, h.hexdigest())
+        doc = repo.create_document(uid, name, stored, file_type, mimetypes.guess_type(name)[0], size, h.hexdigest())
         repo.add_event(doc["id"], "upload", "ok", detail=f"{size} bytes")
         enqueue(doc["id"])
         accepted.append({"id": doc["id"], "filename": name, "file_type": file_type,
@@ -96,40 +165,43 @@ async def upload_documents(files: List[UploadFile] = File(...)):
 
 
 # ---------------------------------------------------------------- documents
-@app.get("/documents", dependencies=[Depends(require_key)])
-def list_documents(status: Optional[str] = None, limit: int = Query(50, le=200), offset: int = 0):
-    return repo.list_documents(status, limit, offset)
+@app.get("/documents")
+def list_documents(status: Optional[str] = None, limit: int = Query(50, le=200), offset: int = 0,
+                   uid: int = Depends(current_user)):
+    return [{k: v for k, v in d.items() if k not in ("stored_path", "owner_id")}
+            for d in repo.list_documents(uid, status, limit, offset)]
 
 
-@app.get("/documents/{doc_id}", dependencies=[Depends(require_key)])
-def document_status(doc_id: int):
-    doc = repo.get_document(doc_id)
+@app.get("/documents/{doc_id}")
+def document_status(doc_id: int, uid: int = Depends(current_user)):
+    doc = repo.get_document_for(uid, doc_id)
     if not doc:
         raise HTTPException(404, "Document not found")
     doc.pop("stored_path", None)
+    doc.pop("owner_id", None)
     total = doc.get("page_count") or 0
     doc["progress"] = round(doc["pages_done"] / total, 3) if total else (1.0 if doc["status"] in ("done", "needs_review") else 0.0)
     doc["events"] = repo.get_events(doc_id)
     return doc
 
 
-@app.get("/documents/{doc_id}/pages", dependencies=[Depends(require_key)])
-def document_pages(doc_id: int):
-    if not repo.get_document(doc_id):
+@app.get("/documents/{doc_id}/pages")
+def document_pages(doc_id: int, uid: int = Depends(current_user)):
+    if not repo.get_document_for(uid, doc_id):
         raise HTTPException(404, "Document not found")
     return repo.get_pages(doc_id)
 
 
-@app.get("/documents/{doc_id}/invoices", dependencies=[Depends(require_key)])
-def document_invoices(doc_id: int):
-    if not repo.get_document(doc_id):
+@app.get("/documents/{doc_id}/invoices")
+def document_invoices(doc_id: int, uid: int = Depends(current_user)):
+    if not repo.get_document_for(uid, doc_id):
         raise HTTPException(404, "Document not found")
-    return repo.invoices_for_document(doc_id)
+    return repo.invoices_for_document(uid, doc_id)
 
 
-@app.post("/documents/{doc_id}/reprocess", status_code=202, dependencies=[Depends(require_key)])
-def reprocess(doc_id: int):
-    doc = repo.get_document(doc_id)
+@app.post("/documents/{doc_id}/reprocess", status_code=202)
+def reprocess(doc_id: int, uid: int = Depends(current_user)):
+    doc = repo.get_document_for(uid, doc_id)
     if not doc:
         raise HTTPException(404, "Document not found")
     if doc["status"] in ("queued", "processing"):
@@ -140,10 +212,10 @@ def reprocess(doc_id: int):
     return {"id": doc_id, "status": "queued"}
 
 
-@app.post("/documents/reprocess-failed", status_code=202, dependencies=[Depends(require_key)])
-def reprocess_all_failed():
+@app.post("/documents/reprocess-failed", status_code=202)
+def reprocess_all_failed(uid: int = Depends(current_user)):
     ids = []
-    for doc in repo.list_documents("failed", limit=200):
+    for doc in repo.list_documents(uid, "failed", limit=200):
         repo.set_status(doc["id"], "queued", pages_done=0)
         enqueue(doc["id"])
         ids.append(doc["id"])
@@ -151,17 +223,18 @@ def reprocess_all_failed():
 
 
 # ---------------------------------------------------------------- invoices
-@app.get("/invoices", dependencies=[Depends(require_key)])
+@app.get("/invoices")
 def search_invoices(q: Optional[str] = None, supplier: Optional[str] = None, status: Optional[str] = None,
                     date_from: Optional[date] = None, date_to: Optional[date] = None,
                     min_total: Optional[Decimal] = None, max_total: Optional[Decimal] = None,
-                    has_errors: Optional[bool] = None, limit: int = Query(50, le=200), offset: int = 0):
-    return repo.search_invoices(q, supplier, status, date_from, date_to, min_total, max_total, has_errors, limit, offset)
+                    has_errors: Optional[bool] = None, limit: int = Query(50, le=200), offset: int = 0,
+                    uid: int = Depends(current_user)):
+    return repo.search_invoices(uid, q, supplier, status, date_from, date_to, min_total, max_total, has_errors, limit, offset)
 
 
-@app.get("/invoices/{inv_id}", dependencies=[Depends(require_key)])
-def get_invoice(inv_id: int):
-    inv = repo.get_invoice(inv_id)
+@app.get("/invoices/{inv_id}")
+def get_invoice(inv_id: int, uid: int = Depends(current_user)):
+    inv = repo.get_invoice(inv_id, uid)
     if not inv:
         raise HTTPException(404, "Invoice not found")
     return inv
@@ -202,10 +275,10 @@ def _parse_field(name: str, raw):
     return v
 
 
-@app.patch("/invoices/{inv_id}", dependencies=[Depends(require_key)])
-def correct_invoice(inv_id: int, patch: InvoicePatch):
+@app.patch("/invoices/{inv_id}")
+def correct_invoice(inv_id: int, patch: InvoicePatch, uid: int = Depends(current_user)):
     """Manual correction. Every change is logged, then validation runs again on the corrected data."""
-    inv = repo.get_invoice(inv_id)
+    inv = repo.get_invoice(inv_id, uid)
     if not inv:
         raise HTTPException(404, "Invoice not found")
     changes = {f: _parse_field(f, getattr(patch, f)) for f in repo.EDITABLE if f in patch.model_fields_set}
@@ -224,24 +297,27 @@ def correct_invoice(inv_id: int, patch: InvoicePatch):
     issues = validate_invoice(merged, existing)
     status = "corrected" if not issues else "needs_review"
     repo.apply_correction(inv_id, changes, new_items, issues, status)
-    return repo.get_invoice(inv_id)
+    return repo.get_invoice(inv_id, uid)
 
 
-@app.post("/invoices/{inv_id}/approve", dependencies=[Depends(require_key)])
-def approve_invoice(inv_id: int):
-    if not repo.get_invoice(inv_id):
+@app.post("/invoices/{inv_id}/approve")
+def approve_invoice(inv_id: int, uid: int = Depends(current_user)):
+    if not repo.get_invoice(inv_id, uid):
         raise HTTPException(404, "Invoice not found")
     repo.set_review_status(inv_id, "ok")
-    return repo.get_invoice(inv_id)
+    return repo.get_invoice(inv_id, uid)
 
 
 # ---------------------------------------------------------------- search & stats
-@app.get("/search/semantic", dependencies=[Depends(require_key)])
-def semantic_search(q: str = Query(..., min_length=2), limit: int = Query(10, le=50)):
+@app.get("/search/semantic")
+def semantic_search(q: str = Query(..., min_length=2, max_length=500), limit: int = Query(10, le=50),
+                    uid: int = Depends(current_user)):
+    if not auth.limiter.allow(f"semantic:{uid}", 30, 60):          # each search is one Gemini embedding call
+        raise _too_many("Searching too fast. Wait a moment.")
     from app.extraction.embeddings import embed_query
-    return repo.semantic_search(embed_query(q), limit)
+    return repo.semantic_search(uid, embed_query(q), limit)
 
 
-@app.get("/stats", dependencies=[Depends(require_key)])
-def stats():
-    return repo.stats()
+@app.get("/stats")
+def stats(uid: int = Depends(current_user)):
+    return repo.stats(uid)

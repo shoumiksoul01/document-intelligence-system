@@ -63,7 +63,7 @@ class FakeStore:
         self.docs = docs
         self.statuses, self.events = [], []
 
-    def list_documents(self, status=None, limit=50, offset=0):
+    def list_by_status(self, status, limit=1000):
         return [d for d in self.docs if d["status"] == status]
 
     def set_status(self, doc_id, status, error=None, page_count=None, pages_done=None):

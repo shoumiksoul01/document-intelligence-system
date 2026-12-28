@@ -5,8 +5,11 @@ import * as mock from './mockApi.js'
 const impl = import.meta.env.VITE_MOCK === '1' ? mock : real
 
 export const MOCK = impl === mock
-export const getKey = impl.getKey
-export const setKey = impl.setKey
+export const getToken = impl.getToken
+export const getEmail = impl.getEmail
+export const clearSession = impl.clearSession
+export const login = impl.login
+export const signup = impl.signup
 export const uploadFiles = impl.uploadFiles
 export const listDocuments = impl.listDocuments
 export const getDocument = impl.getDocument

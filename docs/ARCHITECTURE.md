@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart LR
-    U[User browser<br/>React + Vite] -->|REST + X-API-Key| API[FastAPI API]
+    U[User browser<br/>React + Vite] -->|REST + Bearer token| API[FastAPI API]
     API -->|save file, create row| FS[(Storage volume)]
     API -->|insert document| PG[(PostgreSQL<br/>+ pgvector)]
     API -->|enqueue process_document| R[(In-process queue<br/>or Redis + Celery)]
@@ -50,6 +50,7 @@ The SQL is in `backend/app/db/schema.sql`.
 
 ```mermaid
 erDiagram
+    users ||--o{ documents : owns
     documents ||--o{ pages : has
     documents ||--o{ invoices : contains
     documents ||--o{ processing_events : logs
@@ -144,6 +145,7 @@ erDiagram
 | Grounding check on LLM output | The LLM can invent plausible values. Each extracted value must appear in the document text, otherwise it is removed and flagged. |
 | Gemini with JSON output | Free tier, structured output, and behind a small interface (`LLMClient`) so another provider can replace it. |
 | Gemini embeddings (768 dims) by default, local MiniLM optional | No model to load, so memory stays low. The vector column must match `EMBEDDING_DIM`; `app.db.init` resizes it at startup (existing chunks are cleared and rebuilt by re-processing). `EMBEDDINGS_PROVIDER=local` uses MiniLM with 384 dims. |
+| Accounts with per-user data | Sign-up and login use scrypt-hashed passwords and signed 24-hour tokens (standard library only). Every document has an `owner_id`; every query the API runs is filtered by it, so one account cannot read, change or search another's data (other accounts' ids return 404). The signing secret is created by the app and kept in `app_secrets`. Duplicate detection also only compares within one account. Sign-up is open on the demo, so there are per-IP and per-email rate limits, a per-account document cap and a daily upload cap to protect the Gemini quota. |
 | Money as `Decimal` / `NUMERIC` | Floats give wrong cents. Totals are compared with a 2-cent tolerance. |
 | Corrections are logged, then re-validated | Every manual change keeps the old and new value, and the invoice is checked again. |
 

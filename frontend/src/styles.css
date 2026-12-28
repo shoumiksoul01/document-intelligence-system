@@ -64,6 +64,7 @@ input::placeholder { color: #8791a8; }
 .nav-item[aria-current] { background: #fff; color: var(--ink); }
 .count { margin-left: auto; min-width: 24px; padding: 0 7px; border-radius: 12px; background: var(--marker); color: var(--ink); font-size: .8rem; text-align: center; }
 .sidebar :focus-visible { outline-color: var(--marker); }
+.who { margin: 0 12px -14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8rem; color: #c6cee2; }
 .demo-banner { padding: 7px 16px; background: var(--marker); font-size: .875rem; text-align: center; }
 .page { max-width: 1240px; margin: 0 auto; padding: 32px 32px 64px; display: flex; flex-direction: column; gap: 18px; }
 .page-head p { margin-top: 6px; color: var(--ink-soft); }
@@ -221,7 +222,7 @@ mark { background: var(--marker); color: inherit; padding: 2px 3px; margin: 0 -3
 @media (max-width: 760px) {
   .shell { display: block; }
   .sidebar { position: fixed; inset: auto 0 0 0; z-index: 20; height: auto; flex-direction: row; gap: 4px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
-  .sidebar .brand { display: none; }
+  .sidebar .brand, .who { display: none; }
   .sidebar nav { flex-direction: row; flex: 3; }
   .nav-item { position: relative; flex-direction: column; justify-content: center; gap: 1px; padding: 5px 4px; font-size: .75rem; text-align: center; }
   .signout { flex: 1; }

@@ -33,32 +33,85 @@ def conn(vector: bool = False):
         c.close()
 
 
-# ---------- documents ----------
-def create_document(name, path, file_type, mime, size, sha):
+# ---------- app secret ----------
+def get_or_create_secret(name="token_secret"):
+    """A random secret created on first use and then kept in the database. Concurrent starts all end up with one value."""
+    import secrets
+    with conn() as c:
+        c.execute("INSERT INTO app_secrets (name, value) VALUES (%s,%s) ON CONFLICT (name) DO NOTHING", (name, secrets.token_hex(32)))
+        return c.execute("SELECT value FROM app_secrets WHERE name=%s", (name,)).fetchone()["value"]
+
+
+# ---------- users ----------
+def create_user(email, password_hash):
+    """Returns the new user row, or None when the email is already registered."""
     with conn() as c:
         return c.execute(
-            """INSERT INTO documents (original_name, stored_path, file_type, mime_type, size_bytes, sha256)
-               VALUES (%s,%s,%s,%s,%s,%s) RETURNING *""", (name, path, file_type, mime, size, sha)).fetchone()
+            """INSERT INTO users (email, password_hash) VALUES (%s,%s)
+               ON CONFLICT (lower(email)) DO NOTHING RETURNING id, email, created_at""", (email, password_hash)).fetchone()
+
+
+def get_user_by_email(email):
+    with conn() as c:
+        return c.execute("SELECT * FROM users WHERE lower(email)=lower(%s)", (email,)).fetchone()
+
+
+def get_user(user_id):
+    with conn() as c:
+        return c.execute("SELECT id, email, created_at FROM users WHERE id=%s", (user_id,)).fetchone()
+
+
+# ---------- documents ----------
+# Functions used by the API take an owner id and only ever see that person's data. The two getters without an owner
+# (get_document, existing_for_duplicates' own lookup) are for the background job, which already has a document id.
+def create_document(owner_id, name, path, file_type, mime, size, sha):
+    with conn() as c:
+        return c.execute(
+            """INSERT INTO documents (owner_id, original_name, stored_path, file_type, mime_type, size_bytes, sha256)
+               VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING *""", (owner_id, name, path, file_type, mime, size, sha)).fetchone()
 
 
 def get_document(doc_id):
+    """Internal (background job). The API uses get_document_for."""
     with conn() as c:
         return c.execute("SELECT * FROM documents WHERE id=%s", (doc_id,)).fetchone()
 
 
-def find_by_hash(sha):
+def get_document_for(owner_id, doc_id):
     with conn() as c:
-        return c.execute("SELECT id FROM documents WHERE sha256=%s ORDER BY id LIMIT 1", (sha,)).fetchone()
+        return c.execute("SELECT * FROM documents WHERE id=%s AND owner_id=%s", (doc_id, owner_id)).fetchone()
 
 
-def list_documents(status=None, limit=50, offset=0):
-    q, args = "SELECT * FROM documents", []
+def find_by_hash(owner_id, sha):
+    with conn() as c:
+        return c.execute("SELECT id FROM documents WHERE sha256=%s AND owner_id=%s ORDER BY id LIMIT 1", (sha, owner_id)).fetchone()
+
+
+def list_documents(owner_id, status=None, limit=50, offset=0):
+    q, args = "SELECT * FROM documents WHERE owner_id=%s", [owner_id]
     if status:
-        q += " WHERE status=%s"
+        q += " AND status=%s"
         args.append(status)
     q += " ORDER BY id DESC LIMIT %s OFFSET %s"
     with conn() as c:
         return c.execute(q, args + [limit, offset]).fetchall()
+
+
+def list_by_status(status, limit=1000):
+    """Internal (startup recovery): documents in a given status across all owners, oldest first."""
+    with conn() as c:
+        return c.execute("SELECT * FROM documents WHERE status=%s ORDER BY id LIMIT %s", (status, limit)).fetchall()
+
+
+def count_documents(owner_id):
+    with conn() as c:
+        return c.execute("SELECT count(*) AS n FROM documents WHERE owner_id=%s", (owner_id,)).fetchone()["n"]
+
+
+def count_uploads_since_hours(hours):
+    with conn() as c:
+        return c.execute("SELECT count(*) AS n FROM documents WHERE created_at > now() - make_interval(hours => %s)",
+                         (hours,)).fetchone()["n"]
 
 
 def set_status(doc_id, status, error=None, page_count=None, pages_done=None):
@@ -118,11 +171,15 @@ def get_pages(doc_id):
 
 
 # ---------- invoices ----------
-def existing_for_duplicates(exclude_document_id=None):
+def existing_for_duplicates(exclude_document_id):
+    """Invoices of the same owner in other documents (a duplicate is only a duplicate within one person's data)."""
     with conn() as c:
         return c.execute(
-            """SELECT id, invoice_number, supplier_name, total, invoice_date FROM invoices
-               WHERE document_id IS DISTINCT FROM %s""", (exclude_document_id,)).fetchall()
+            """SELECT i.id, i.invoice_number, i.supplier_name, i.total, i.invoice_date
+               FROM invoices i JOIN documents d ON d.id = i.document_id
+               WHERE i.document_id <> %s
+                 AND d.owner_id = (SELECT owner_id FROM documents WHERE id = %s)""",
+            (exclude_document_id, exclude_document_id)).fetchall()
 
 
 def save_invoice(doc_id, r, issues, review_status):
@@ -148,9 +205,10 @@ def _write_issues(c, inv_id, issues):
                   (inv_id, i.rule, i.severity, i.field, i.message))
 
 
-def get_invoice(inv_id):
+def get_invoice(inv_id, owner_id):
     with conn() as c:
-        inv = c.execute("SELECT * FROM invoices WHERE id=%s", (inv_id,)).fetchone()
+        inv = c.execute("""SELECT i.* FROM invoices i JOIN documents d ON d.id = i.document_id
+                           WHERE i.id=%s AND d.owner_id=%s""", (inv_id, owner_id)).fetchone()
         if not inv:
             return None
         inv["line_items"] = c.execute("SELECT position, description, quantity, unit_price, amount FROM line_items WHERE invoice_id=%s ORDER BY position", (inv_id,)).fetchall()
@@ -159,10 +217,10 @@ def get_invoice(inv_id):
         return inv
 
 
-def invoices_for_document(doc_id):
+def invoices_for_document(owner_id, doc_id):
     with conn() as c:
         ids = [r["id"] for r in c.execute("SELECT id FROM invoices WHERE document_id=%s ORDER BY start_page, id", (doc_id,)).fetchall()]
-    return [get_invoice(i) for i in ids]
+    return [x for x in (get_invoice(i, owner_id) for i in ids) if x]
 
 
 def apply_correction(inv_id, changes: dict, line_items, issues, review_status):
@@ -208,9 +266,9 @@ def _refresh_document_status(c, inv_id):
 
 
 # ---------- search ----------
-def search_invoices(q=None, supplier=None, status=None, date_from=None, date_to=None,
+def search_invoices(owner_id, q=None, supplier=None, status=None, date_from=None, date_to=None,
                     min_total=None, max_total=None, has_errors=None, limit=50, offset=0):
-    where, args = ["TRUE"], []
+    where, args = ["d.owner_id=%s"], [owner_id]
     if q:
         where.append("""(i.invoice_number ILIKE %s OR i.supplier_name ILIKE %s OR i.customer_name ILIKE %s
                          OR to_tsvector('simple', p.text) @@ plainto_tsquery('simple', %s))""")
@@ -233,24 +291,39 @@ def search_invoices(q=None, supplier=None, status=None, date_from=None, date_to=
     sql = f"""SELECT DISTINCT i.id, i.document_id, i.invoice_number, i.invoice_date, i.supplier_name, i.customer_name,
                      i.total, i.currency, i.review_status
               FROM invoices i
+              JOIN documents d ON d.id = i.document_id
               LEFT JOIN pages p ON p.document_id=i.document_id AND p.page_number BETWEEN COALESCE(i.start_page,1) AND COALESCE(i.end_page,999999)
               WHERE {' AND '.join(where)} ORDER BY i.id DESC LIMIT %s OFFSET %s"""
     with conn() as c:
         return c.execute(sql, args + [limit, offset]).fetchall()
 
 
-def semantic_search(embedding, limit=10):
+def semantic_search(owner_id, embedding, limit=10):
     with conn(vector=True) as c:
+        # The HNSW index returns its nearest candidates first and the owner filter is applied afterwards, so with many
+        # users a person could get too few results. Iterative scan (pgvector 0.8+) keeps scanning until enough rows
+        # pass the filter. On older versions the setting does not exist, so this is tried inside a savepoint.
+        try:
+            with c.transaction():
+                c.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
+        except Exception:
+            pass
         return c.execute(
-            """SELECT ch.document_id, ch.page_number, ch.content, 1 - (ch.embedding <=> %s::vector) AS score,
-                      d.original_name
-               FROM chunks ch JOIN documents d ON d.id = ch.document_id
-               ORDER BY ch.embedding <=> %s::vector LIMIT %s""", (embedding, embedding, limit)).fetchall()
+            """WITH r AS MATERIALIZED (
+                   SELECT ch.document_id, ch.page_number, ch.content, ch.embedding <=> %s::vector AS dist, d.original_name
+                   FROM chunks ch JOIN documents d ON d.id = ch.document_id
+                   WHERE d.owner_id = %s
+                   ORDER BY ch.embedding <=> %s::vector LIMIT %s)
+               SELECT document_id, page_number, content, 1 - dist AS score, original_name FROM r ORDER BY dist""",
+            (embedding, owner_id, embedding, limit)).fetchall()
 
 
-def stats():
+def stats(owner_id):
     with conn() as c:
         return {
-            "documents_by_status": {r["status"]: r["n"] for r in c.execute("SELECT status, count(*) n FROM documents GROUP BY status").fetchall()},
-            "invoices_needing_review": c.execute("SELECT count(*) n FROM invoices WHERE review_status='needs_review'").fetchone()["n"],
+            "documents_by_status": {r["status"]: r["n"] for r in c.execute(
+                "SELECT status, count(*) n FROM documents WHERE owner_id=%s GROUP BY status", (owner_id,)).fetchall()},
+            "invoices_needing_review": c.execute(
+                """SELECT count(*) n FROM invoices i JOIN documents d ON d.id=i.document_id
+                   WHERE d.owner_id=%s AND i.review_status='needs_review'""", (owner_id,)).fetchone()["n"],
         }

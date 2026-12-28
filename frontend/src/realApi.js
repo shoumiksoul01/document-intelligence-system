@@ -1,14 +1,25 @@
 const BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
-export const getKey = () => sessionStorage.getItem('apiKey') || ''
-export const setKey = (k) => sessionStorage.setItem('apiKey', k)
+// The session token lives in sessionStorage: it goes away when the tab closes and is never part of the site's files.
+const TOKEN = 'docint.token'
+const EMAIL = 'docint.email'
+export const getToken = () => sessionStorage.getItem(TOKEN) || ''
+export const getEmail = () => sessionStorage.getItem(EMAIL) || ''
+const saveSession = ({ token, user }) => { sessionStorage.setItem(TOKEN, token); sessionStorage.setItem(EMAIL, user.email) }
+export const clearSession = () => { sessionStorage.removeItem(TOKEN); sessionStorage.removeItem(EMAIL) }
 
 async function req(path, opts = {}) {
+  const token = getToken()
   const res = await fetch(BASE + path, {
     ...opts,
-    headers: { 'X-API-Key': getKey(), ...(opts.headers || {}) },
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(opts.headers || {}) },
   })
   if (!res.ok) {
+    // A saved session that the server no longer accepts (expired): drop it so the sign-in screen appears.
+    if (res.status === 401 && token && !path.startsWith('/auth/')) {
+      clearSession()
+      window.dispatchEvent(new Event('session-expired'))
+    }
     let msg = res.statusText
     try {
       const j = await res.json()
@@ -20,6 +31,12 @@ async function req(path, opts = {}) {
   }
   return res.json()
 }
+
+const authPost = (path, email, password) =>
+  req(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) })
+    .then((s) => { saveSession(s); return s.user })
+export const login = (email, password) => authPost('/auth/login', email, password)
+export const signup = (email, password) => authPost('/auth/signup', email, password)
 
 const qs = (params) => {
   const p = new URLSearchParams()

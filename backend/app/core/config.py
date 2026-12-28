@@ -4,7 +4,9 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Settings:
-    api_key: str = os.getenv("API_KEY", "change-me")
+    # Optional secret that signs login tokens. When unset the app creates a random one and keeps it in the database
+    # (see app.auth), so nobody has to choose or know it.
+    secret_key: str = os.getenv("SECRET_KEY", "")
     database_url: str = os.getenv("DATABASE_URL", "")
     redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     storage_dir: str = os.getenv("STORAGE_DIR", "./storage")
@@ -19,6 +21,10 @@ class Settings:
     # gemini = Gemini embedding API (no local model); local = sentence-transformers (needs requirements-full.txt)
     embeddings_provider: str = os.getenv("EMBEDDINGS_PROVIDER", "gemini")
     embedding_dim: int = int(os.getenv("EMBEDDING_DIM", "768"))
+    # Limits that protect the Gemini quota on an open sign-up
+    max_docs_per_user: int = int(os.getenv("MAX_DOCS_PER_USER", "30"))
+    max_uploads_per_day: int = int(os.getenv("MAX_UPLOADS_PER_DAY", "300"))
+    max_files_per_request: int = int(os.getenv("MAX_FILES_PER_REQUEST", "10"))
 
 
 settings = Settings()

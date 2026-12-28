@@ -2,8 +2,22 @@
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
+CREATE TABLE app_secrets (
+    name   TEXT PRIMARY KEY,
+    value  TEXT NOT NULL                -- e.g. the random key that signs login tokens
+);
+
+CREATE TABLE users (
+    id             BIGSERIAL PRIMARY KEY,
+    email          TEXT NOT NULL,
+    password_hash  TEXT NOT NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX idx_users_email ON users (lower(email));
+
 CREATE TABLE documents (
     id              BIGSERIAL PRIMARY KEY,
+    owner_id        BIGINT REFERENCES users(id) ON DELETE CASCADE,
     original_name   TEXT NOT NULL,
     stored_path     TEXT NOT NULL,
     file_type       TEXT NOT NULL,              -- pdf, image, xlsx, xls, csv
@@ -19,6 +33,7 @@ CREATE TABLE documents (
 );
 CREATE INDEX idx_documents_sha ON documents (sha256);
 CREATE INDEX idx_documents_status ON documents (status);
+CREATE INDEX idx_documents_owner ON documents (owner_id, id DESC);
 
 CREATE TABLE pages (
     id              BIGSERIAL PRIMARY KEY,

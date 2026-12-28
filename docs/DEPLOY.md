@@ -29,8 +29,8 @@ Create a web service from this repository using the Dockerfile in `backend/` (ro
 
 | Variable | Value |
 |---|---|
-| `API_KEY` | A long random password. Whoever has it can use the API |
 | `DATABASE_URL` | The string from step 1 |
+| `SECRET_KEY` | Optional. Leave unset: the app creates its own signing secret and keeps it in the database |
 | `GEMINI_API_KEY` | Your key (use a new one, not one that was ever pasted in a chat) |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` |
 | `STORAGE_DIR` | `/tmp/storage` (or a mounted disk if the host offers one) |
@@ -44,7 +44,7 @@ The container listens on the `PORT` the host provides. The health check path is 
 
 On Vercel, Netlify or Cloudflare Pages: root directory `frontend`, build command `npm run build`, output `dist`, and set
 `VITE_API_URL` to the API's public URL (set it before the build, because it is baked in at build time).
-Do **not** set `VITE_MOCK`. People type the API key on the sign-in screen; it is not stored in the site's files.
+Do **not** set `VITE_MOCK`. People create an account on the sign-in screen; the session token is kept only in the browser tab (`sessionStorage`), not in the site's files.
 
 For a link with sample data and no backend, build with `npx vite build --mode demo` instead.
 
@@ -59,7 +59,8 @@ For a link with sample data and no backend, build with `npx vite build --mode de
 - **Embeddings use the Gemini API,** so each uploaded document also uses some of your Gemini quota.
 - **Changing the embedding size** (for example from the old 384 to 768) clears the stored search chunks at startup.
   Re-process the documents to rebuild semantic search.
-- **Shared key, no accounts:** do not leave an instance with a guessable key on the public internet.
+- **Open sign-up:** anyone with the link can create an account and upload, and every upload uses Gemini quota. The caps are `MAX_DOCS_PER_USER` (30), `MAX_UPLOADS_PER_DAY` (300 across all accounts) and `MAX_FILES_PER_REQUEST` (10), plus rate limits on sign-up, login and semantic search. Lower them if you share the link widely.
+- **Accounts are created in the database:** the first start after upgrading adds the `users` table and `documents.owner_id` automatically. Documents uploaded before accounts existed have no owner and are no longer shown.
 
 ## Reference deployment
 

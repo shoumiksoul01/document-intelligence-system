@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { getKey, setKey, getStats, MOCK } from './api.js'
+import { getToken, getEmail, clearSession, login, signup, getStats, MOCK } from './api.js'
 import Documents from './Documents.jsx'
 import DocumentDetail from './DocumentDetail.jsx'
 import ReviewQueue from './ReviewQueue.jsx'
@@ -18,19 +18,23 @@ function parse(hash) {
   return { page: NAV.some(([p]) => p === page) ? page : 'documents', docId: Number(id) || null }
 }
 
-function SignIn({ onDone }) {
-  const [value, setValue] = useState('')
+function AuthScreen({ onDone }) {
+  const [mode, setMode] = useState('signin')            // 'signin' | 'signup'
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const creating = mode === 'signup'
+
+  function switchMode(m) { setMode(m); setError('') }
 
   async function submit(e) {
     e.preventDefault()
-    const key = value.trim()
-    if (!key) { setError('Type the access key first.'); return }
+    if (!email.trim() || !password) { setError('Type your email and password first.'); return }
+    if (creating && password.length < 8) { setError('Use at least 8 characters for the password.'); return }
     setBusy(true); setError('')
-    setKey(key)
-    try { await getStats(); onDone(key) }
-    catch (err) { setKey(''); setError(friendly(err)) }
+    try { onDone(await (creating ? signup : login)(email.trim(), password)) }
+    catch (err) { setError(friendly(err)) }
     finally { setBusy(false) }
   }
 
@@ -46,24 +50,34 @@ function SignIn({ onDone }) {
         </ol>
       </div>
       <form className="signin-form" onSubmit={submit}>
-        <h2>Sign in</h2>
+        <div className="segments mode" role="group" aria-label="Account">
+          <button type="button" aria-pressed={!creating} onClick={() => switchMode('signin')}>Sign in</button>
+          <button type="button" aria-pressed={creating} onClick={() => switchMode('signup')}>Create account</button>
+        </div>
+        <h2>{creating ? 'Create your account' : 'Welcome back'}</h2>
         <label className="field">
-          <span>Access key</span>
-          <input type="password" value={value} autoFocus autoComplete="current-password"
-                 onChange={(e) => setValue(e.target.value)} />
+          <span>Email</span>
+          <input type="email" value={email} autoFocus autoComplete="email" onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Password</span>
+          <input type="password" value={password} autoComplete={creating ? 'new-password' : 'current-password'}
+                 onChange={(e) => setPassword(e.target.value)} />
         </label>
         <p className="hint">{MOCK
-          ? 'This is the demo. Any text works.'
-          : <>This is the <code>API_KEY</code> value in the <code>.env</code> file of this installation.</>}</p>
+          ? 'This is the demo. Any email and password works.'
+          : creating ? 'At least 8 characters. Your documents are private to your account.' : 'Use the email and password you signed up with.'}</p>
         {error && <Notice>{error}</Notice>}
-        <button className="btn primary wide" disabled={busy}>{busy ? 'Checking…' : 'Sign in'}</button>
+        <button className="btn primary wide" disabled={busy}>
+          {busy ? 'Please wait…' : creating ? 'Create account' : 'Sign in'}
+        </button>
       </form>
     </div>
   )
 }
 
 export default function App() {
-  const [apiKey, setApiKey] = useState(getKey())
+  const [user, setUser] = useState(getToken() ? getEmail() : '')     // signed-in email, or '' when signed out
   const [route, setRoute] = useState(parse(window.location.hash))
   const [needReview, setNeedReview] = useState(0)
   const [version, setVersion] = useState(0)
@@ -83,25 +97,31 @@ export default function App() {
       window.scrollTo(0, 0)
     }
     const onUnload = (e) => { if (dirty.current.size) { e.preventDefault(); e.returnValue = '' } }
+    const onExpired = () => { dirty.current.clear(); setUser('') }      // the server no longer accepts the saved session
     window.addEventListener('hashchange', onHash)
     window.addEventListener('beforeunload', onUnload)
-    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('beforeunload', onUnload) }
+    window.addEventListener('session-expired', onExpired)
+    return () => {
+      window.removeEventListener('hashchange', onHash)
+      window.removeEventListener('beforeunload', onUnload)
+      window.removeEventListener('session-expired', onExpired)
+    }
   }, [])
 
   const refreshStats = useCallback(() => setVersion((v) => v + 1), [])
   useEffect(() => {
-    if (!apiKey) return
+    if (!user) return
     const load = () => getStats().then((s) => setNeedReview(s.invoices_needing_review ?? 0)).catch(() => {})
     load()
     const t = setInterval(load, 5000)
     return () => clearInterval(t)
-  }, [apiKey, route, version])
+  }, [user, route, version])
 
   const setDirty = useCallback((id, isDirty) => {
     if (isDirty) dirty.current.add(id); else dirty.current.delete(id)
   }, [])
 
-  if (!apiKey) return <SignIn onDone={setApiKey} />
+  if (!user) return <AuthScreen onDone={(u) => setUser(u.email)} />
 
   const go = (page, id) => { window.location.hash = id ? `/${page}/${id}` : `/${page}` }
   const openDoc = (id) => go(route.page, id)
@@ -109,8 +129,9 @@ export default function App() {
   function signOut() {
     if (dirty.current.size && !window.confirm('You have unsaved changes. Sign out anyway?')) return
     dirty.current.clear()
-    sessionStorage.removeItem('apiKey')
-    setApiKey('')
+    clearSession()
+    window.location.hash = ''
+    setUser('')
   }
 
   return (
@@ -126,6 +147,7 @@ export default function App() {
             </button>
           ))}
         </nav>
+        <div className="who" title={user}>{user}</div>
         <button className="nav-item signout" onClick={signOut}><Icon name="exit" /><span>Sign out</span></button>
       </aside>
       <main id="main" tabIndex={-1}>

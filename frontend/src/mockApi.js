@@ -3,8 +3,16 @@ const wait = (v) => new Promise((r) => setTimeout(() => r(JSON.parse(JSON.string
 const now = () => Date.now()
 const iso = (ms) => new Date(ms).toISOString()
 
-export const getKey = () => sessionStorage.getItem('apiKey') || ''
-export const setKey = (k) => sessionStorage.setItem('apiKey', k)
+// Demo sign-in: any email and password works and nothing is sent anywhere.
+export const getToken = () => sessionStorage.getItem('docint.token') || ''
+export const getEmail = () => sessionStorage.getItem('docint.email') || ''
+export const clearSession = () => { sessionStorage.removeItem('docint.token'); sessionStorage.removeItem('docint.email') }
+const demoSession = (email) => {
+  sessionStorage.setItem('docint.token', 'demo'); sessionStorage.setItem('docint.email', email)
+  return wait({ id: 1, email })
+}
+export const login = (email) => demoSession(email)
+export const signup = (email) => demoSession(email)
 
 const docs = [
   { id: 1, original_name: 'acme_invoice_0042.pdf', file_type: 'pdf', status: 'done', page_count: 3, pages_done: 3, created_at: iso(now() - 3600e3) },

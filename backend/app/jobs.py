@@ -57,7 +57,7 @@ def recover_pending(store=None) -> list:
     if store is None:
         from app.db import repo as store
     ids = []
-    pending = store.list_documents("queued", limit=1000) + store.list_documents("processing", limit=1000)
+    pending = store.list_by_status("queued") + store.list_by_status("processing")
     for doc in sorted(pending, key=lambda d: d["id"]):
         store.set_status(doc["id"], "queued", pages_done=0)
         store.add_event(doc["id"], "recover", "ok", detail=f"re-queued after restart (was {doc['status']})")

@@ -19,7 +19,20 @@ def ensure_schema():
             log.warning("empty database: creating schema")
             with open(SCHEMA_FILE, encoding="utf-8") as f:
                 c.execute(f.read())
+    _ensure_accounts(repo)
     _ensure_embedding_dim(repo)
+
+
+def _ensure_accounts(repo):
+    """Add accounts to a database created before sign-up existed. Safe to run on every start."""
+    with repo.conn() as c:
+        c.execute("""CREATE TABLE IF NOT EXISTS users (
+                         id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL, password_hash TEXT NOT NULL,
+                         created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users (lower(email))")
+        c.execute("CREATE TABLE IF NOT EXISTS app_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        c.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS owner_id BIGINT REFERENCES users(id) ON DELETE CASCADE")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_documents_owner ON documents (owner_id, id DESC)")
 
 
 def _ensure_embedding_dim(repo):

@@ -56,7 +56,6 @@ export function when(iso) {
 export function friendly(error) {
   const m = String(error?.message || error)
   if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Cannot reach the server. Check that it is running, then try again.'
-  if (m.startsWith('401')) return 'The access key was not accepted.'
   return m.replace(/^\d{3}:\s*/, '')
 }
 

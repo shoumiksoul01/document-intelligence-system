@@ -13,7 +13,8 @@ import pytest
 httpx = pytest.importorskip("httpx")
 
 API = os.getenv("API_URL", "http://localhost:8000")
-KEY = {"X-API-Key": os.getenv("API_KEY", "change-me")}
+EMAIL = os.getenv("TEST_EMAIL", "live-test@example.com")
+PASSWORD = os.getenv("TEST_PASSWORD", "live-test-password")
 TERMINAL = {"done", "needs_review", "failed"}
 
 
@@ -39,7 +40,12 @@ def wait(client, doc_id, timeout=180):
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=API, headers=KEY, timeout=60) as c:
+    with httpx.Client(base_url=API, timeout=60) as c:
+        r = c.post("/auth/signup", json={"email": EMAIL, "password": PASSWORD})
+        if r.status_code == 409:                                   # already registered on an earlier run
+            r = c.post("/auth/login", json={"email": EMAIL, "password": PASSWORD})
+        assert r.status_code in (200, 201), r.text
+        c.headers["Authorization"] = "Bearer " + r.json()["token"]
         yield c
 
 
