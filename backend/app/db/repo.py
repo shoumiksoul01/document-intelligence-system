@@ -240,6 +240,19 @@ def invoices_for_document(owner_id, doc_id):
     return [x for x in (get_invoice(i, owner_id) for i in ids) if x]
 
 
+def mushak_invoices(owner_id):
+    """Every Mushak 6.3 invoice of one person, with items and issues, for the VAT export."""
+    with conn() as c:
+        rows = c.execute("""SELECT i.* FROM invoices i JOIN documents d ON d.id = i.document_id
+                            WHERE d.owner_id=%s AND i.is_mushak63 ORDER BY i.invoice_date, i.id""", (owner_id,)).fetchall()
+        _add_issues(c, rows)
+        items = {r["id"]: r.setdefault("line_items", []) for r in rows}
+        for li in c.execute("""SELECT invoice_id, position, description, quantity, unit_price, amount FROM line_items
+                               WHERE invoice_id = ANY(%s) ORDER BY invoice_id, position""", (list(items),)).fetchall():
+            items[li.pop("invoice_id")].append(li)
+        return rows
+
+
 def apply_correction(inv_id, changes: dict, line_items, issues, review_status):
     """changes: {field: new_value}. Logs every changed field, replaces line items if given, rewrites issues."""
     with conn() as c:

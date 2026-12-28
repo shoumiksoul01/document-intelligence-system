@@ -80,6 +80,9 @@ class FakeRepo:
         self.invoices[i]["validation_errors"] = [{"rule": x.rule, "severity": x.severity, "field": x.field, "message": x.message}
                                                  for x in issues]
 
+    def mushak_invoices(self, owner_id):
+        return [copy.deepcopy(v) for v in self.invoices.values() if v["is_mushak63"] and self._owns(owner_id, v)]
+
     def set_paid_by_bank(self, i, answer): self.invoices[i]["paid_by_bank"] = answer
 
     def set_review_status(self, i, s): self.invoices[i]["review_status"] = s

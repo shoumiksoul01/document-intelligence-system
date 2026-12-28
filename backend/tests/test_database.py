@@ -79,3 +79,16 @@ def test_listed_invoices_carry_what_the_vat_check_reads(repo):
     (row,) = repo.search_invoices(user["id"])
     assert row["supplier_bin"] == "9992223330202" and row["is_mushak63"] and row["paid_by_bank"] is None
     assert [(e["rule"], e["severity"]) for e in row["validation_errors"]] == [("duplicate_invoice", "error")]
+
+
+def test_the_export_reads_only_the_owners_mushak_invoices_with_their_items(repo):
+    from app.extraction.extractor import InvoiceResult, LineItem
+    one, two = (repo.create_user(f"db-{os.urandom(6).hex()}@example.com", "x") for _ in range(2))
+    for user in (one, two):
+        doc = repo.create_document(user["id"], "a.pdf", "p", "pdf", "application/pdf", 1, os.urandom(8).hex())
+        repo.save_invoice(doc["id"], InvoiceResult(1, 1, is_mushak63=True, supplier_name=user["email"],
+                                                   line_items=[LineItem("Paper", Decimal("1"), Decimal("2"), Decimal("2"))]), [], "ok")
+        repo.save_invoice(doc["id"], InvoiceResult(1, 1), [], "ok")
+    (only,) = repo.mushak_invoices(one["id"])
+    assert only["supplier_name"] == one["email"] and only["line_items"][0]["description"] == "Paper"
+    assert only["validation_errors"] == []

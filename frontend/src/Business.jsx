@@ -1,6 +1,34 @@
 import React, { useEffect, useState } from 'react'
-import { getProfile, saveProfile } from './api.js'
+import { downloadPurchaseRows, getProfile, saveProfile } from './api.js'
 import { Notice, formatBin, friendly } from './ui.jsx'
+
+function PurchaseRows() {
+  const [month, setMonth] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function download() {
+    setBusy(true); setError('')
+    try { await downloadPurchaseRows(month) }
+    catch (e) { setError(friendly(e)) }
+    finally { setBusy(false) }
+  }
+
+  return (
+    <section className="sheet business" aria-labelledby="rows-title">
+      <h2 id="rows-title">Purchase rows for Mushak 6.1</h2>
+      <p className="hint">An Excel file of your Mushak 6.3 purchases to copy into your register. Invoices that are safe to claim are on one sheet, the rest on another with the reasons. This is not the official form.</p>
+      <label className="field">
+        <span>Month (empty for all)</span>
+        <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+      </label>
+      {error && <Notice>{error}</Notice>}
+      <div className="business-actions">
+        <button type="button" className="btn" disabled={busy} onClick={download}>{busy ? 'Making the file…' : 'Download Excel file'}</button>
+      </div>
+    </section>
+  )
+}
 
 export default function Business() {
   const [form, setForm] = useState(null)        // null while loading
@@ -49,6 +77,7 @@ export default function Business() {
           </div>
         </form>
       )}
+      <PurchaseRows />
     </>
   )
 }

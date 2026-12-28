@@ -11,12 +11,14 @@ from decimal import Decimal
 from typing import List, Literal, Optional
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, StrictBool
 
 from app import auth
 from app.core.config import settings
 from app.db import repo
+from app.export import mushak61
 from app.extraction.extractor import InvoiceResult, LineItem
 from app.extraction.normalize import (normalize_bin, normalize_currency, parse_amount, parse_date, parse_quantity,
                                       parse_rate)
@@ -380,6 +382,15 @@ def approve_invoice(inv_id: int, uid: int = Depends(current_user)):
         raise HTTPException(404, "Invoice not found")
     repo.set_review_status(inv_id, "ok")
     return _with_vat(uid, [repo.get_invoice(inv_id, uid)])[0]
+
+
+# ---------------------------------------------------------------- export
+@app.get("/export/mushak61")
+def export_mushak61(month: Optional[str] = Query(None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"), uid: int = Depends(current_user)):
+    data = mushak61.build(_with_vat(uid, repo.mushak_invoices(uid)), month)
+    name = f"mushak-6.1-purchase-rows-{month or 'all'}.xlsx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 # ---------------------------------------------------------------- search & stats

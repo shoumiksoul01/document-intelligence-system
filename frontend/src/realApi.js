@@ -8,7 +8,7 @@ export const getEmail = () => sessionStorage.getItem(EMAIL) || ''
 const saveSession = ({ token, user }) => { sessionStorage.setItem(TOKEN, token); sessionStorage.setItem(EMAIL, user.email) }
 export const clearSession = () => { sessionStorage.removeItem(TOKEN); sessionStorage.removeItem(EMAIL) }
 
-async function req(path, opts = {}) {
+async function send(path, opts = {}) {
   const token = getToken()
   const res = await fetch(BASE + path, {
     ...opts,
@@ -29,8 +29,9 @@ async function req(path, opts = {}) {
     } catch (_) { /* keep statusText */ }
     throw new Error(`${res.status}: ${msg}`)
   }
-  return res.json()
+  return res
 }
+const req = (path, opts) => send(path, opts).then((res) => res.json())
 
 const authPost = (path, email, password) =>
   req(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) })
@@ -64,6 +65,17 @@ export const approveInvoice = (id) => req(`/invoices/${id}/approve`, { method: '
 export const semanticSearch = (q) => req('/search/semantic' + qs({ q }))
 export const answerPayment = (id, paid_by_bank) =>
   req(`/invoices/${id}/payment`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paid_by_bank }) })
+// The file needs the sign-in header, so it is fetched first and then handed to the browser to save.
+export const downloadPurchaseRows = async (month) => {
+  const blob = await (await send('/export/mushak61' + qs({ month }))).blob()
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = `mushak-6.1-purchase-rows-${month || 'all'}.xlsx`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
 export const getStats = () => req('/stats')
 export const getProfile = () => req('/profile')
 export const saveProfile = (body) =>

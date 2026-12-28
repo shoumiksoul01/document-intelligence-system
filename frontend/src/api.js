@@ -22,6 +22,7 @@ export const getInvoice = impl.getInvoice
 export const patchInvoice = impl.patchInvoice
 export const approveInvoice = impl.approveInvoice
 export const answerPayment = impl.answerPayment
+export const downloadPurchaseRows = impl.downloadPurchaseRows
 export const semanticSearch = impl.semanticSearch
 export const getStats = impl.getStats
 export const getProfile = impl.getProfile
