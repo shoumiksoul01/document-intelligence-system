@@ -75,8 +75,11 @@ This is what was actually used and checked:
 Order that works: database first, then the API (the schema is created on its first start), then the frontend with
 `VITE_API_URL`, and last set `CORS_ORIGINS` on the API to the frontend's URL and redeploy it.
 
-Checked after deploying: `/health` returns `{"status":"ok"}`; a request with a wrong key gets 401; a digital PDF invoice
-is read with every field matching and is approved; a search by meaning ("protective equipment") finds it.
+Checked after deploying: `/health` returns `{"status":"ok"}`; sign-up, login, a wrong password (401) and a duplicate
+email (409) behave as expected; requests without a token, or with the retired `X-API-Key`, get 401; a digital PDF invoice
+is read with every field matching and is approved; a search by meaning ("protective equipment") finds it. With two
+accounts, the second sees an empty list, empty stats and empty search results, and gets 404 on the first account's
+document, pages, invoices and reprocess routes.
 
 Things that came up:
 - On Render, a wrong root directory fails the build with "no such file: Dockerfile". Set it to `backend/`.
