@@ -318,13 +318,24 @@ def search_invoices(owner_id, q=None, supplier=None, status=None, date_from=None
     if has_errors is True:
         where.append("EXISTS (SELECT 1 FROM validation_errors v WHERE v.invoice_id=i.id AND v.severity='error' AND NOT v.resolved)")
     sql = f"""SELECT DISTINCT i.id, i.document_id, i.invoice_number, i.invoice_date, i.supplier_name, i.customer_name,
-                     i.total, i.currency, i.review_status
+                     i.total, i.currency, i.review_status, i.is_mushak63, i.subtotal, i.tax, i.sd_amount, i.vat_rate,
+                     i.supplier_bin, i.supplier_address, i.customer_bin, i.customer_address, i.paid_by_bank
               FROM invoices i
               JOIN documents d ON d.id = i.document_id
               LEFT JOIN pages p ON p.document_id=i.document_id AND p.page_number BETWEEN COALESCE(i.start_page,1) AND COALESCE(i.end_page,999999)
               WHERE {' AND '.join(where)} ORDER BY i.id DESC LIMIT %s OFFSET %s"""
     with conn() as c:
-        return c.execute(sql, args + [limit, offset]).fetchall()
+        rows = c.execute(sql, args + [limit, offset]).fetchall()
+        _add_issues(c, rows)
+        return rows
+
+
+def _add_issues(c, rows):
+    """Give each listed invoice its validation issues, in one query."""
+    found = {r["id"]: r.setdefault("validation_errors", []) for r in rows}
+    for e in c.execute("""SELECT invoice_id, rule, severity, field, message FROM validation_errors
+                          WHERE invoice_id = ANY(%s) ORDER BY id""", (list(found),)).fetchall():
+        found[e.pop("invoice_id")].append(e)
 
 
 def semantic_search(owner_id, embedding, limit=10):

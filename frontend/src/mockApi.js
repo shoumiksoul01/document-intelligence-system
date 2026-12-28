@@ -96,7 +96,7 @@ const pageText = (i) => [
 const pageSnapshot = new Map(invoices.map((i) => [i.document_id, pageText(i)]))   // edits must not rewrite the "scan"
 export const getPages = (id) => wait([{ page_number: 1, label: null, method: Number(id) === 2 ? 'ocr' : 'text_layer',
   ocr_confidence: Number(id) === 2 ? 71.4 : null, text: pageSnapshot.get(Number(id)) || 'Sample text for a newly uploaded demo file.' }])
-export const getDocInvoices = (id) => wait(invoices.filter((i) => i.document_id === Number(id)))
+export const getDocInvoices = (id) => wait(invoices.filter((i) => i.document_id === Number(id)).map(withVat))
 export const reprocess = (id) => {
   const d = docs.find((x) => x.id === Number(id))
   d.status = 'processing'; d.error_message = null; d.page_count = 4; d.pages_done = 0; d._start = now(); d._duration = 5000
@@ -119,19 +119,30 @@ export const uploadFiles = (files) => {
 }
 
 const pick = (i) => ({ id: i.id, document_id: i.document_id, invoice_number: i.invoice_number, invoice_date: i.invoice_date, supplier_name: i.supplier_name,
-  customer_name: i.customer_name, total: i.total, currency: i.currency, review_status: i.review_status })
+  customer_name: i.customer_name, total: i.total, currency: i.currency, review_status: i.review_status, vat: vatOf(i) })
+// A much reduced stand-in for the server's VAT check, enough to show the screens in the demo.
+const vatOf = (i) => {
+  if (!i.is_mushak63) return null
+  const reasons = []
+  if (!profile.bin) reasons.push({ code: 'no_profile', level: 'check', field: null, message: 'Add your BIN under My business so the buyer can be confirmed.' })
+  else if (profile.bin !== i.customer_bin) reasons.push({ code: 'buyer_bin_other', level: 'at_risk', field: 'customer_bin', message: 'The invoice is made out to a different BIN.' })
+  const status = reasons.some((r) => r.level === 'at_risk') ? 'at_risk' : reasons.length ? 'check' : 'safe'
+  return { status, reasons, claim_by: '2027-05-15' }
+}
+const withVat = (i) => ({ ...i, vat: vatOf(i) })
 export const searchInvoices = (p = {}) => wait(invoices.filter((i) => {
   const q = (p.q || '').toLowerCase()
   if (q && ![i.invoice_number, i.supplier_name, i.customer_name].some((v) => (v || '').toLowerCase().includes(q))) return false
   if (p.supplier && !(i.supplier_name || '').toLowerCase().includes(p.supplier.toLowerCase())) return false
   if (p.status && i.review_status !== p.status) return false
+  if (p.vat && vatOf(i)?.status !== p.vat) return false
   if (p.date_from && i.invoice_date < p.date_from) return false
   if (p.date_to && i.invoice_date > p.date_to) return false
   if (p.min_total && Number(i.total) < Number(p.min_total)) return false
   if (p.max_total && Number(i.total) > Number(p.max_total)) return false
   return true
 }).map(pick))
-export const getInvoice = (id) => wait(invoices.find((i) => i.id === Number(id)))
+export const getInvoice = (id) => wait(withVat(invoices.find((i) => i.id === Number(id))))
 
 export const patchInvoice = (id, body) => {
   const inv = invoices.find((i) => i.id === Number(id))
@@ -159,13 +170,13 @@ export const patchInvoice = (id, body) => {
   inv.updated_at = iso(now())
   const d = docs.find((x) => x.id === inv.document_id)
   if (d && d.status !== 'processing') d.status = invoices.some((i) => i.document_id === d.id && i.review_status === 'needs_review') ? 'needs_review' : 'done'
-  return wait(inv)
+  return wait(withVat(inv))
 }
 export const approveInvoice = (id) => {
   const inv = invoices.find((i) => i.id === Number(id)); inv.review_status = 'ok'; inv.updated_at = iso(now())
   const d = docs.find((x) => x.id === inv.document_id)
   if (d && d.status !== 'processing') d.status = invoices.some((i) => i.document_id === d.id && i.review_status === 'needs_review') ? 'needs_review' : 'done'
-  return wait(inv)
+  return wait(withVat(inv))
 }
 export const semanticSearch = (q) => wait([
   { document_id: 1, page_number: 1, original_name: 'acme_invoice_0042.pdf', score: 0.82, content: 'Supplier: Acme Supplies Ltd. Item A 2 x 50.00 100.00. Hand sanitizer 500ml 1 x 25.00 25.00. Total: 137.50 USD' },

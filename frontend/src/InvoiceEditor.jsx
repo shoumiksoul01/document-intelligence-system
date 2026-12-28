@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { patchInvoice, approveInvoice } from './api.js'
-import { Icon, INVOICE_STATUS, Notice, Status, formatBin, friendly, money } from './ui.jsx'
+import { Icon, INVOICE_STATUS, Notice, Status, VatBadge, formatBin, friendly, longDate, money } from './ui.jsx'
 
 const GROUPS = [
   ['Details', [['invoice_number', 'Invoice number'], ['invoice_date', 'Invoice date'], ['supplier_name', 'Supplier'], ['customer_name', 'Customer']]],
@@ -113,6 +113,31 @@ export default function InvoiceEditor({ invoice, onChanged, setDirty, onFocusFie
           <Status status={invoice.review_status} labels={INVOICE_STATUS} />
         </div>
       </header>
+
+      {invoice.is_mushak63 && invoice.vat && (
+        <section className={`vat-result ${invoice.vat.status}`} aria-label="VAT credit">
+          <div className="vat-head">
+            <h3>VAT credit</h3>
+            <VatBadge status={invoice.vat.status} />
+            {invoice.vat.claim_by && invoice.vat.status !== 'at_risk' && <span className="claim-by">Claim by {longDate(invoice.vat.claim_by)}</span>}
+          </div>
+          {invoice.vat.reasons.length > 0 && (
+            <ul>
+              {invoice.vat.reasons.map((r, n) => (
+                <li key={n} className={r.level}>
+                  <span className="dot" aria-label={r.level === 'at_risk' ? 'Problem' : 'Warning'} />
+                  <span>{r.message}</span>
+                  {r.field && <button type="button" className="text-btn" onClick={() => jump(r.field)}>Show</button>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="hint">{invoice.vat.status === 'safe' ? 'Passed our checks.' : 'A screening check.'} This is not tax advice.</p>
+        </section>
+      )}
+      {!invoice.is_mushak63 && invoice.currency === 'BDT' && (
+        <p className="hint vat-none">Not a Mushak 6.3 VAT invoice, so there is no VAT credit check.</p>
+      )}
 
       {needsCheck && issues.length > 0 && (
         <section className="to-check">

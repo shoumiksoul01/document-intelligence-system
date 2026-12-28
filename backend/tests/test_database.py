@@ -67,3 +67,15 @@ def test_the_payment_answer_is_stored_and_every_change_logged(repo):
     assert saved["paid_by_bank"] is False and saved["review_status"] == "ok"
     assert [(c["field"], c["old_value"], c["new_value"]) for c in saved["corrections"]] == [
         ("paid_by_bank", None, "yes"), ("paid_by_bank", "yes", "no")]
+
+
+def test_listed_invoices_carry_what_the_vat_check_reads(repo):
+    from app.extraction.extractor import InvoiceResult
+    from app.validation.rules import Issue
+    user = repo.create_user(f"db-{os.urandom(6).hex()}@example.com", "x")
+    doc = repo.create_document(user["id"], "a.pdf", "p", "pdf", "application/pdf", 1, os.urandom(8).hex())
+    result = InvoiceResult(1, 1, supplier_bin="9992223330202", vat_rate=Decimal("15"), is_mushak63=True)
+    repo.save_invoice(doc["id"], result, [Issue("duplicate_invoice", "error", "invoice_number", "x")], "needs_review")
+    (row,) = repo.search_invoices(user["id"])
+    assert row["supplier_bin"] == "9992223330202" and row["is_mushak63"] and row["paid_by_bank"] is None
+    assert [(e["rule"], e["severity"]) for e in row["validation_errors"]] == [("duplicate_invoice", "error")]

@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
 import { searchInvoices, semanticSearch } from './api.js'
-import { Empty, Icon, INVOICE_STATUS, Notice, Status, friendly, money } from './ui.jsx'
+import { Empty, Icon, INVOICE_STATUS, Notice, Status, VAT_LABELS, VatBadge, friendly, money } from './ui.jsx'
 
-const EMPTY = { q: '', supplier: '', status: '', date_from: '', date_to: '', min_total: '', max_total: '' }
+const EMPTY = { q: '', supplier: '', status: '', vat: '', date_from: '', date_to: '', min_total: '', max_total: '' }
 const EXAMPLES = ['monthly cleaning services', 'medical gloves and sanitizer', 'internet and office costs']
 
 // Keeps the last search while you open a result and come back.
@@ -62,6 +62,12 @@ export default function Search({ onOpenDoc }) {
                     <option value="ok">Approved</option><option value="corrected">Corrected</option>
                   </select>
                 </label>
+                <label className="field"><span>VAT credit</span>
+                  <select value={f.vat} onChange={set('vat')}>
+                    <option value="">Any result</option>
+                    {Object.entries(VAT_LABELS).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                  </select>
+                </label>
                 <label className="field"><span>Dated from</span><input type="date" value={f.date_from} onChange={set('date_from')} /></label>
                 <label className="field"><span>Dated to</span><input type="date" value={f.date_to} onChange={set('date_to')} /></label>
                 <label className="field"><span>Total at least</span><input type="number" step="0.01" value={f.min_total} onChange={set('min_total')} /></label>
@@ -96,7 +102,10 @@ export default function Search({ onOpenDoc }) {
                     <small>{r.invoice_number || 'No invoice number'}{r.invoice_date ? `, dated ${r.invoice_date}` : ''}{r.customer_name ? `, for ${r.customer_name}` : ''}</small>
                   </span>
                   <span className="amount">{money(r.total, r.currency)}</span>
-                  <Status status={r.review_status} labels={INVOICE_STATUS} />
+                  <span className="badges">
+                    <Status status={r.review_status} labels={INVOICE_STATUS} />
+                    {r.vat && <VatBadge status={r.vat.status} />}
+                  </span>
                   <Icon name="next" size={16} />
                 </button>
               </li>

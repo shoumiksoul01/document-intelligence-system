@@ -20,6 +20,10 @@ const PATHS = {
 // A BIN is stored as 13 digits and printed on invoices as 9-4.
 export const formatBin = (v) => String(v ?? '').replace(/^(\d{9})(\d{4})$/, '$1-$2')
 
+// The VAT credit result of a Mushak 6.3 invoice. The server works it out; these are the words for it.
+export const VAT_LABELS = { safe: 'Safe to claim', check: 'Needs checking', at_risk: 'At risk' }
+export const VatBadge = ({ status }) => <span className={`status vat-${status}`}>{VAT_LABELS[status]}</span>
+
 export function Icon({ name, size = 18 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
@@ -46,6 +50,9 @@ export function money(value, currency) {
   const text = Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : value
   return currency ? `${text} ${currency}` : text
 }
+
+export const longDate = (iso) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 
 export function when(iso) {
   const d = new Date(iso)

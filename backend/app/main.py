@@ -8,7 +8,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -259,13 +259,29 @@ def _with_vat(uid: int, invoices: list) -> list:
     for inv in invoices:
         inv["vat"] = assess(inv, profile, today)
     return invoices
+ALL_INVOICES = 100_000
+LIST_FIELDS = ("id", "document_id", "invoice_number", "invoice_date", "supplier_name", "customer_name", "total",
+               "currency", "review_status")
+
+
+def _listed(uid: int, rows: list) -> list:
+    """Rows for a list: the short fields, and the VAT result for Mushak invoices."""
+    return [{**{k: inv.get(k) for k in LIST_FIELDS}, "vat": inv["vat"] if inv.get("is_mushak63") else None}
+            for inv in _with_vat(uid, rows)]
+
+
 @app.get("/invoices")
 def search_invoices(q: Optional[str] = None, supplier: Optional[str] = None, status: Optional[str] = None,
                     date_from: Optional[date] = None, date_to: Optional[date] = None,
                     min_total: Optional[Decimal] = None, max_total: Optional[Decimal] = None,
-                    has_errors: Optional[bool] = None, limit: int = Query(50, le=200), offset: int = 0,
-                    uid: int = Depends(current_user)):
-    return repo.search_invoices(uid, q, supplier, status, date_from, date_to, min_total, max_total, has_errors, limit, offset)
+                    has_errors: Optional[bool] = None, vat: Optional[Literal["safe", "check", "at_risk"]] = None,
+                    limit: int = Query(50, le=200), offset: int = 0, uid: int = Depends(current_user)):
+    filters = (uid, q, supplier, status, date_from, date_to, min_total, max_total, has_errors)
+    if vat is None:
+        return _listed(uid, repo.search_invoices(*filters, limit, offset))
+    # The result is worked out on reading, not stored, so it is filtered here and paged afterwards.
+    rows = _listed(uid, repo.search_invoices(*filters, ALL_INVOICES, 0))
+    return [r for r in rows if r["vat"] and r["vat"]["status"] == vat][offset:offset + limit]
 
 
 @app.get("/invoices/{inv_id}")
