@@ -81,7 +81,10 @@ export default function DocumentDetail({ id, backLabel, onBack, onOpenDoc, setDi
         {doc.status !== 'processing' && (
           <button className="btn danger" onClick={() => {
             if (!window.confirm('Delete this document? The file, what was read from it and your corrections are removed for good.')) return
-            deleteDocument(id).then(() => { onChanged(); onBack() }).catch((e) => setError(friendly(e)))
+            deleteDocument(id).then(() => {
+              (invoices || []).forEach((i) => setDirty(i.id, false))      // nothing left to save
+              onChanged(); onBack()
+            }).catch((e) => setError(friendly(e)))
           }}>Delete</button>
         )}
         </div>
