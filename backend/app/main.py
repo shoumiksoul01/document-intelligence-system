@@ -261,6 +261,8 @@ def _with_vat(uid: int, invoices: list) -> list:
     for inv in invoices:
         inv["vat"] = assess(inv, profile, today)
     return invoices
+
+
 ALL_INVOICES = 100_000
 LIST_FIELDS = ("id", "document_id", "invoice_number", "invoice_date", "supplier_name", "customer_name", "total",
                "currency", "review_status")
