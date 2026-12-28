@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { getDocument, getDocInvoices, getPages, reprocess, searchInvoices, viewOriginal } from './api.js'
+import { getDocument, getDocInvoices, getPages, reprocess, searchInvoices, viewOriginal, deleteDocument } from './api.js'
 import InvoiceEditor from './InvoiceEditor.jsx'
 import SourcePanel from './SourcePanel.jsx'
 import { Empty, Icon, Loading, Notice, Status, friendly, isRunning } from './ui.jsx'
@@ -77,6 +77,12 @@ export default function DocumentDetail({ id, backLabel, onBack, onOpenDoc, setDi
             if (doc.status !== 'failed' && !window.confirm('Read this file again? Your corrections and payment answers for it will be lost.')) return
             reprocess(id).then(load).catch((e) => setError(friendly(e)))
           }}><Icon name="retry" size={16} />{doc.status === 'failed' ? 'Try again' : 'Read again'}</button>
+        )}
+        {doc.status !== 'processing' && (
+          <button className="btn danger" onClick={() => {
+            if (!window.confirm('Delete this document? The file, what was read from it and your corrections are removed for good.')) return
+            deleteDocument(id).then(() => { onChanged(); onBack() }).catch((e) => setError(friendly(e)))
+          }}>Delete</button>
         )}
         </div>
       </header>

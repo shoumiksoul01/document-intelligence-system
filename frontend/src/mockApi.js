@@ -191,6 +191,13 @@ export const answerPayment = (id, paid_by_bank) => {
 }
 export const downloadPurchaseRows = () => Promise.reject(new Error('The demo has no server to make the file. Sign in to the real app to download it.'))
 export const viewOriginal = () => Promise.reject(new Error('The demo keeps no files. Sign in to the real app to see originals.'))
+const drop = (list, keep) => list.splice(0, list.length, ...list.filter(keep))
+export const deleteDocument = (id) => {
+  drop(docs, (d) => d.id !== Number(id))
+  drop(invoices, (i) => i.document_id !== Number(id))
+  return wait(null)
+}
+export const deleteAccount = () => wait(null)          // the demo has no account to remove
 export const approveInvoice = (id) => {
   const inv = invoices.find((i) => i.id === Number(id)); inv.review_status = 'ok'; inv.updated_at = iso(now())
   const d = docs.find((x) => x.id === inv.document_id)

@@ -30,6 +30,8 @@ main:focus { outline: none; }
 .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
 .btn.primary:hover:not(:disabled) { background: var(--blue-dark); border-color: var(--blue-dark); }
 .btn.approve { background: var(--green); border-color: var(--green); color: #fff; }
+.btn.danger { color: var(--red); }
+.btn.danger:hover:not(:disabled) { border-color: var(--red); background: var(--red-tint); }
 .btn.wide { width: 100%; }
 .text-btn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 4px 0; color: var(--blue);
   font-weight: 650; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: transparent; }

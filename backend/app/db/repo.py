@@ -117,6 +117,24 @@ def list_by_status(status, limit=1000):
         return c.execute("SELECT * FROM documents WHERE status=%s ORDER BY id LIMIT %s", (status, limit)).fetchall()
 
 
+def stored_paths(owner_id):
+    """Where each of this person's files is kept."""
+    with conn() as c:
+        return [r["stored_path"] for r in c.execute("SELECT stored_path FROM documents WHERE owner_id=%s", (owner_id,))]
+
+
+def delete_document(owner_id, doc_id):
+    """Everything read from the document goes with it (ON DELETE CASCADE)."""
+    with conn() as c:
+        c.execute("DELETE FROM documents WHERE id=%s AND owner_id=%s", (doc_id, owner_id))
+
+
+def delete_user(user_id):
+    """The account and, by ON DELETE CASCADE, everything that belongs to it."""
+    with conn() as c:
+        c.execute("DELETE FROM users WHERE id=%s", (user_id,))
+
+
 def count_documents(owner_id):
     with conn() as c:
         return c.execute("SELECT count(*) AS n FROM documents WHERE owner_id=%s", (owner_id,)).fetchone()["n"]

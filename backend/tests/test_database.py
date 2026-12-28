@@ -92,3 +92,35 @@ def test_the_export_reads_only_the_owners_mushak_invoices_with_their_items(repo)
     (only,) = repo.mushak_invoices(one["id"])
     assert only["supplier_name"] == one["email"] and only["line_items"][0]["description"] == "Paper"
     assert only["validation_errors"] == []
+
+
+def test_deleting_an_account_leaves_nothing_of_it_behind(repo):
+    from app.extraction.extractor import InvoiceResult, LineItem
+    from app.validation.rules import Issue
+    one, two = (repo.create_user(f"db-{os.urandom(6).hex()}@example.com", "x") for _ in range(2))
+    ids = {}
+    for user in (one, two):
+        doc = repo.create_document(user["id"], "a.pdf", f"p{user['id']}", "pdf", None, 1, os.urandom(8).hex())
+        repo.add_event(doc["id"], "upload", "ok")
+        inv = repo.save_invoice(doc["id"], InvoiceResult(1, 1, line_items=[LineItem("A", Decimal(1), Decimal(2), Decimal(2))]),
+                                [Issue("missing_field", "error", "total", "x")], "needs_review")
+        repo.apply_correction(inv, {"supplier_name": "S"}, None, [], "corrected")
+        repo.save_profile(user["id"], "Name", "9990001110101")
+        ids[user["id"]] = (doc["id"], inv)
+
+    def rows(user):
+        doc, inv = ids[user["id"]]
+        with repo.conn() as c:
+            return sum(c.execute(f"SELECT count(*) AS n FROM {table} WHERE {column}=%s", (value,)).fetchone()["n"]
+                       for table, column, value in (
+                           ("users", "id", user["id"]), ("business_profiles", "owner_id", user["id"]),
+                           ("documents", "id", doc), ("processing_events", "document_id", doc), ("invoices", "id", inv),
+                           ("line_items", "invoice_id", inv), ("corrections", "invoice_id", inv),
+                           ("validation_errors", "invoice_id", inv)))
+
+    assert repo.stored_paths(one["id"]) == [f"p{one['id']}"]
+    before = rows(two)
+    repo.delete_document(two["id"], ids[one["id"]][0])          # not theirs: nothing happens
+    assert rows(one) > 0
+    repo.delete_user(one["id"])
+    assert rows(one) == 0 and rows(two) == before

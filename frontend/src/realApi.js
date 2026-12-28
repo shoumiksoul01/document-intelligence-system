@@ -93,6 +93,9 @@ export const viewOriginal = async (id, name) => {
     throw e
   }
 }
+export const deleteDocument = (id) => send(`/documents/${id}`, { method: 'DELETE' })
+export const deleteAccount = (password) =>
+  send('/auth/delete-account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) })
 export const getStats = () => req('/stats')
 export const getProfile = () => req('/profile')
 export const saveProfile = (body) =>
