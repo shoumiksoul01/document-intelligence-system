@@ -88,3 +88,63 @@ Peak memory was 798 MB and 1043 MB. These are upper bounds, because the same pro
 - One uploaded document is one background task, so a single huge PDF is processed by one worker, page by page and invoice by invoice. Extra workers help with many files, not with one giant file.
 
 **What I would change next:** run OCR on pages in parallel inside the task, or split a large PDF into page ranges processed by separate tasks, and send LLM calls in small parallel batches with backoff.
+
+## 6. VAT credit check (Mushak 6.3)
+
+Sections 4 to 6 are written by hand. `run_eval report` regenerates only sections 1 to 3 and would overwrite the rest, so do not run it over this file.
+
+The samples are made up: 48 invoices (16 each in English, Bangla and mixed), each as a digital PDF, a clean scan and a noisy scan, 144 files in all. 15 of the 48 have nothing wrong and the other 33 have one planted VAT problem each. They share one layout and no real Mushak invoice has been tested.
+
+### 6.1 Text reading (measured, no LLM)
+
+Share of the labelled values found in the extracted text, before and after the OCR changes in this version (`ocr_mushak_baseline.json`, `ocr_mushak.json`):
+
+| Variant | Before % | After % |
+|---|---|---|
+| English digital | 100.0 | 100.0 |
+| English clean scan | 67.1 | 100.0 |
+| English noisy scan | 66.5 | 100.0 |
+| Bangla digital | 63.8 | 95.6 |
+| Bangla clean scan | 0.0 | 95.6 |
+| Bangla noisy scan | 0.0 | 86.9 |
+| Mixed digital | 100.0 | 97.5 |
+| Mixed clean scan | 67.5 | 97.5 |
+| Mixed noisy scan | 66.9 | 99.4 |
+
+The changes: table border lines are removed before OCR, images stay grayscale, low-confidence pages are read again with the Bangla pack, and a PDF whose Bangla text layer is in the wrong order is read by OCR.
+
+- **What got worse.** Mixed digital PDFs fell from 100% to 97.5%. Their Bangla text layer is out of order, so the whole page now goes through OCR, which misreads a few values that the text layer had exactly (a supplier name, an address, a subtotal).
+- **Weakest field.** On Bangla pages the invoice number is found only 62.5 to 68.8% of the time, because Latin letters inside a Bangla page are often read as digits.
+- On the earlier 30-invoice set, clean scans stayed at 93.3% and noisy scans went from 92.7% to 93.3%.
+
+### 6.2 Upper limit for the whole check (not an AI accuracy figure)
+
+`run_eval ceiling` replaces Gemini with the answer key, so only OCR, the grounding check and the VAT rules can lose anything (`vat_ceiling.json`). A real model can only do the same or worse. "Result as planted" assumes a person approved the invoice unchanged. "Safe without a person" is out of the 5 invoices per variant that should be safe.
+
+| Variant | Result as planted % | Shown safe but should not be | Safe without a person |
+|---|---|---|---|
+| English digital | 100.0 | 0 | 5 of 5 |
+| English clean scan | 87.5 | 0 | 4 of 5 |
+| English noisy scan | 100.0 | 0 | 5 of 5 |
+| Bangla digital | 93.8 | 0 | 2 of 5 |
+| Bangla clean scan | 93.8 | 0 | 2 of 5 |
+| Bangla noisy scan | 93.8 | 0 | 1 of 5 |
+| Mixed digital | 87.5 | 0 | 4 of 5 |
+| Mixed clean scan | 87.5 | 0 | 4 of 5 |
+| Mixed noisy scan | 100.0 | 0 | 5 of 5 |
+
+A misread value is removed and the invoice goes to review. On these samples that never produced a false "safe", but most Bangla invoices that are fine still need a person to look at them.
+
+### 6.3 Not measured
+
+- **Gemini on these samples.** No field accuracy or VAT result accuracy has been measured with the model.
+- **The VAT rules themselves.** The tests check that the code applies the rules as written. The rules come from adviser summaries and need confirmation by a VAT professional.
+- Real invoices, handwriting, photos taken on a phone, and Bijoy-font PDFs.
+
+To measure the model (needs `GEMINI_API_KEY` in `.env`; at least 10 minutes because of the free-tier pause between calls):
+
+```bash
+docker compose run --rm -v ./backend/eval/results:/srv/eval/results api sh -c "apt-get update && apt-get install -y chromium fonts-noto-core && python -m eval.generate_mushak --out /tmp/mushak && python -m eval.run_eval full --data /tmp/mushak --name full_mushak"
+```
+
+The results are written to `backend/eval/results/full_mushak.json`.
