@@ -34,6 +34,7 @@ Create a web service from this repository using the Dockerfile in `backend/` (ro
 | `GEMINI_API_KEY` | Your key (use a new one, not one that was ever pasted in a chat) |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` |
 | `STORAGE_DIR` | `/tmp/storage` (or a mounted disk if the host offers one) |
+| `STORAGE_S3_BUCKET`, `STORAGE_S3_ENDPOINT`, `STORAGE_S3_REGION`, `STORAGE_S3_ACCESS_KEY_ID`, `STORAGE_S3_SECRET_ACCESS_KEY` | Optional, but needed to keep uploaded files across restarts. A private bucket on any S3-compatible service, for example Neon Object Storage |
 | `MAX_UPLOAD_MB` | `10` to `20` on a 512 MB host |
 | `CORS_ORIGINS` | The URL of your frontend, for example `https://yourproject.vercel.app` |
 | `JOBS_MODE` / `EMBEDDINGS_PROVIDER` | Leave unset (the defaults are `inline` and `gemini`) |
@@ -52,7 +53,7 @@ For a link with sample data and no backend, build with `npx vite build --mode de
 
 - **Sleeping:** many free services stop after some idle time and take a while to wake up. A document being processed
   when that happens is put back in the queue on the next start.
-- **Temporary disk:** uploaded files are lost on restart. A document that was waiting then fails with a "file missing"
+- **Temporary disk:** without the `STORAGE_S3_*` settings, uploaded files are lost on restart. A document that was waiting then fails with a "file missing"
   error and has to be uploaded again. Results already saved in the database are kept.
 - **Memory:** one document is processed at a time. Very large scanned PDFs may still run out of memory on 512 MB;
   keep `MAX_UPLOAD_MB` low or use a host with more RAM.
