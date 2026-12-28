@@ -1,0 +1,46 @@
+"""Runs against a real Postgres with pgvector when TEST_DATABASE_URL points at an empty or old-style database."""
+import os
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+URL = os.getenv("TEST_DATABASE_URL")
+pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL is not set")
+
+
+@pytest.fixture
+def repo(monkeypatch):
+    from app.db import init, repo
+    monkeypatch.setattr(repo, "settings", replace(repo.settings, database_url=URL))
+    init.ensure_schema()
+    init.ensure_schema()          # it runs on every start, so it must be safe to repeat
+    return repo
+
+
+def test_vat_details_are_saved_read_and_corrected(repo):
+    from app.extraction.extractor import InvoiceResult
+    user = repo.create_user(f"db-{os.urandom(6).hex()}@example.com", "x")
+    doc = repo.create_document(user["id"], "m.pdf", "/tmp/m", "pdf", None, 1, "h" * 64)
+    result = InvoiceResult(1, 1, supplier_bin="9992223330202", supplier_address="45 Test Avenue",
+                           customer_bin="9990001110101", customer_address="12 Sample Road",
+                           sd_amount=Decimal("10.00"), vat_rate=Decimal("15"), is_mushak63=True)
+    inv_id = repo.save_invoice(doc["id"], result, [], "ok")
+    saved = repo.get_invoice(inv_id, user["id"])
+    assert (saved["supplier_bin"], saved["customer_bin"]) == ("9992223330202", "9990001110101")
+    assert saved["supplier_address"] == "45 Test Avenue" and saved["customer_address"] == "12 Sample Road"
+    assert saved["sd_amount"] == Decimal("10.00") and saved["vat_rate"] == Decimal("15.00") and saved["is_mushak63"] is True
+
+    repo.apply_correction(inv_id, {"customer_bin": "9990001110909", "invoice_date": date(2026, 11, 1)}, None, [], "corrected")
+    saved = repo.get_invoice(inv_id, user["id"])
+    assert saved["customer_bin"] == "9990001110909"
+    assert [c["field"] for c in saved["corrections"]] == ["customer_bin", "invoice_date"]
+
+
+def test_an_ordinary_invoice_has_blank_vat_details(repo):
+    from app.extraction.extractor import InvoiceResult
+    user = repo.create_user(f"db-{os.urandom(6).hex()}@example.com", "x")
+    doc = repo.create_document(user["id"], "g.pdf", "/tmp/g", "pdf", None, 1, "g" * 64)
+    saved = repo.get_invoice(repo.save_invoice(doc["id"], InvoiceResult(1, 1), [], "ok"), user["id"])
+    assert saved["is_mushak63"] is False and saved["supplier_bin"] is None and saved["sd_amount"] is None

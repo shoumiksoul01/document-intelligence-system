@@ -20,6 +20,7 @@ def ensure_schema():
             with open(SCHEMA_FILE, encoding="utf-8") as f:
                 c.execute(f.read())
     _ensure_accounts(repo)
+    _ensure_vat_details(repo)
     _ensure_embedding_dim(repo)
 
 
@@ -33,6 +34,19 @@ def _ensure_accounts(repo):
         c.execute("CREATE TABLE IF NOT EXISTS app_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
         c.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS owner_id BIGINT REFERENCES users(id) ON DELETE CASCADE")
         c.execute("CREATE INDEX IF NOT EXISTS idx_documents_owner ON documents (owner_id, id DESC)")
+
+
+def _ensure_vat_details(repo):
+    """Add the Mushak 6.3 columns to an invoices table made before them. Safe to run on every start."""
+    with repo.conn() as c:
+        c.execute("""ALTER TABLE invoices
+                         ADD COLUMN IF NOT EXISTS supplier_bin TEXT,
+                         ADD COLUMN IF NOT EXISTS supplier_address TEXT,
+                         ADD COLUMN IF NOT EXISTS customer_bin TEXT,
+                         ADD COLUMN IF NOT EXISTS customer_address TEXT,
+                         ADD COLUMN IF NOT EXISTS sd_amount NUMERIC(14,2),
+                         ADD COLUMN IF NOT EXISTS vat_rate NUMERIC(5,2),
+                         ADD COLUMN IF NOT EXISTS is_mushak63 BOOLEAN NOT NULL DEFAULT FALSE""")
 
 
 def _ensure_embedding_dim(repo):

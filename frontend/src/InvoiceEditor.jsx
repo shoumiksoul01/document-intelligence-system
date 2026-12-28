@@ -6,9 +6,13 @@ const GROUPS = [
   ['Details', [['invoice_number', 'Invoice number'], ['invoice_date', 'Invoice date'], ['supplier_name', 'Supplier'], ['customer_name', 'Customer']]],
   ['Amounts', [['subtotal', 'Subtotal'], ['tax', 'Tax'], ['total', 'Total'], ['currency', 'Currency']]],
 ]
-const FIELDS = GROUPS.flatMap(([, f]) => f)
+// Extra fields of a Mushak 6.3, the Bangladesh VAT invoice. The VAT amount itself is the "Tax" field above.
+const VAT_GROUP = ['VAT details (Mushak 6.3)', [['supplier_bin', 'Supplier BIN'], ['supplier_address', 'Supplier address'],
+  ['customer_bin', 'Buyer BIN'], ['customer_address', 'Buyer address'], ['sd_amount', 'Supplementary duty'], ['vat_rate', 'VAT rate (%)']]]
+const FIELDS = [...GROUPS, VAT_GROUP].flatMap(([, f]) => f)
 const LABELS = Object.fromEntries(FIELDS)
-const NUMERIC = ['subtotal', 'tax', 'total']
+const NUMERIC = ['subtotal', 'tax', 'total', 'sd_amount', 'vat_rate']
+const BINS = ['supplier_bin', 'customer_bin']
 const LINE_COLS = [['description', 'Description'], ['quantity', 'Quantity'], ['unit_price', 'Unit price'], ['amount', 'Amount']]
 
 const str = (v) => (v === null || v === undefined ? '' : String(v))
@@ -21,7 +25,10 @@ const tidy = (key, v) => {
   // Money always shows two decimals, unless the value really has more.
   return Number(n.toFixed(2)) === n ? n.toFixed(2) : String(n)
 }
-const toForm = (inv) => Object.fromEntries(FIELDS.map(([k]) => [k, NUMERIC.includes(k) ? tidy(k, inv[k]) : str(inv[k])]))
+// A BIN is stored as 13 digits and printed on invoices as 9-4.
+const bin = (v) => str(v).replace(/^(\d{9})(\d{4})$/, '$1-$2')
+const shown = (k, v) => (BINS.includes(k) ? bin(v) : NUMERIC.includes(k) ? tidy(k, v) : str(v))
+const toForm = (inv) => Object.fromEntries(FIELDS.map(([k]) => [k, shown(k, inv[k])]))
 const toLines = (inv) => inv.line_items.map((li) => Object.fromEntries(LINE_COLS.map(([k]) => [k, tidy(k, li[k])])))
 
 // Backend messages name database fields; show the words used on screen.
@@ -126,7 +133,7 @@ export default function InvoiceEditor({ invoice, onChanged, setDirty, onFocusFie
       )}
 
       <form onSubmit={(e) => { e.preventDefault(); if (dirty && !saving) save() }}>
-        {GROUPS.map(([title, fields]) => (
+        {(invoice.is_mushak63 ? [...GROUPS, VAT_GROUP] : GROUPS).map(([title, fields]) => (
           <fieldset key={title}>
             <legend>{title}</legend>
             <div className="fields">
@@ -204,7 +211,7 @@ export default function InvoiceEditor({ invoice, onChanged, setDirty, onFocusFie
           <ul>
             {invoice.corrections.map((c, i) => (
               <li key={i}>
-                {c.field === 'line_items' ? 'Items were edited' : <>{LABELS[c.field] || c.field}: <s>{c.old_value ?? 'empty'}</s> changed to <strong>{c.new_value ?? 'empty'}</strong></>}
+                {c.field === 'line_items' ? 'Items were edited' : <>{LABELS[c.field] || c.field}: <s>{BINS.includes(c.field) ? bin(c.old_value) || 'empty' : c.old_value ?? 'empty'}</s> changed to <strong>{BINS.includes(c.field) ? bin(c.new_value) || 'empty' : c.new_value ?? 'empty'}</strong></>}
                 <small>{new Date(c.created_at).toLocaleString()}</small>
               </li>
             ))}

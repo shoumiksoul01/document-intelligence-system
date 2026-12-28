@@ -59,6 +59,26 @@ def parse_amount(raw) -> Optional[Decimal]:
     return -val if negative else val
 
 
+def normalize_bin(raw) -> Optional[str]:
+    """A Business Identification Number as 13 digits. Anything else is returned as read, for a person to check."""
+    if raw is None or not str(raw).strip():
+        return None
+    text = str(raw).strip()
+    compact = re.sub(r"[\s\-–]", "", ascii_digits(text))
+    return compact if re.fullmatch(r"[0-9]{13}", compact) else text
+
+
+def parse_rate(raw) -> Optional[Decimal]:
+    """'15%' -> 15. None when it is not a percentage between 0 and 100."""
+    if raw is None:
+        return None
+    s = ascii_digits(str(raw)).replace("%", "").strip()
+    if not re.fullmatch(r"\d{1,3}(\.\d{1,2})?", s):
+        return None
+    value = Decimal(s)
+    return value if value <= 100 else None
+
+
 def parse_quantity(raw) -> Optional[Decimal]:
     v = parse_amount(raw)
     return v

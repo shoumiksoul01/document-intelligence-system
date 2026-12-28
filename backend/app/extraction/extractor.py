@@ -41,6 +41,14 @@ class InvoiceResult:
     confidence: dict = field(default_factory=dict)
     evidence: dict = field(default_factory=dict)
     warnings: list = field(default_factory=list)       # e.g. ungrounded values that were removed
+    # Mushak 6.3 (Bangladesh VAT invoice) details
+    supplier_bin: Optional[str] = None
+    supplier_address: Optional[str] = None
+    customer_bin: Optional[str] = None
+    customer_address: Optional[str] = None
+    sd_amount: Optional[Decimal] = None
+    vat_rate: Optional[Decimal] = None
+    is_mushak63: bool = False
 
 
 def split_invoices(pages: list) -> list:

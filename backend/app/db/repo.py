@@ -11,7 +11,8 @@ from psycopg.rows import dict_row
 from app.core.config import settings
 
 EDITABLE = ("invoice_number", "invoice_date", "supplier_name", "customer_name",
-            "subtotal", "tax", "total", "currency")
+            "subtotal", "tax", "total", "currency",
+            "supplier_bin", "supplier_address", "customer_bin", "customer_address", "sd_amount", "vat_rate")
 
 
 def _dsn() -> str:
@@ -186,10 +187,13 @@ def save_invoice(doc_id, r, issues, review_status):
     with conn() as c:
         row = c.execute(
             """INSERT INTO invoices (document_id, start_page, end_page, invoice_number, invoice_date, supplier_name,
-                   customer_name, subtotal, tax, total, currency, confidence, source_snippets, review_status)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                   customer_name, subtotal, tax, total, currency, confidence, source_snippets, review_status,
+                   supplier_bin, supplier_address, customer_bin, customer_address, sd_amount, vat_rate, is_mushak63)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (doc_id, r.start_page, r.end_page, r.invoice_number, r.invoice_date, r.supplier_name, r.customer_name,
-             r.subtotal, r.tax, r.total, r.currency, json.dumps(r.confidence), json.dumps(r.evidence), review_status)).fetchone()
+             r.subtotal, r.tax, r.total, r.currency, json.dumps(r.confidence), json.dumps(r.evidence), review_status,
+             r.supplier_bin, r.supplier_address, r.customer_bin, r.customer_address, r.sd_amount, r.vat_rate,
+             r.is_mushak63)).fetchone()
         inv_id = row["id"]
         for pos, li in enumerate(r.line_items, start=1):
             c.execute("INSERT INTO line_items (invoice_id, position, description, quantity, unit_price, amount) VALUES (%s,%s,%s,%s,%s,%s)",

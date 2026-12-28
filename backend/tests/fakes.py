@@ -5,7 +5,8 @@ from decimal import Decimal as D
 
 
 class FakeRepo:
-    EDITABLE = ("invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency")
+    EDITABLE = ("invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency",
+                "supplier_bin", "supplier_address", "customer_bin", "customer_address", "sd_amount", "vat_rate")
 
     def __init__(self):
         self.users, self.docs, self.invoices, self.events, self.corrections = {}, {}, {}, [], []
@@ -90,6 +91,7 @@ def sample_invoice(**kw):
            "supplier_name": "Acme", "customer_name": "Care Guide", "subtotal": D("100.00"), "tax": D("10.00"), "total": D("110.00"),
            "currency": "USD", "review_status": "ok", "confidence": {}, "source_snippets": {},
            "line_items": [{"position": 1, "description": "A", "quantity": D("1"), "unit_price": D("100.00"), "amount": D("100.00")}],
-           "validation_errors": [], "corrections": []}
+           "validation_errors": [], "corrections": [], "supplier_bin": None, "supplier_address": None,
+           "customer_bin": None, "customer_address": None, "sd_amount": None, "vat_rate": None, "is_mushak63": False}
     inv.update(kw)
     return inv

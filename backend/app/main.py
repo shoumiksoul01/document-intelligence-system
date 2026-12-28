@@ -17,7 +17,8 @@ from app import auth
 from app.core.config import settings
 from app.db import repo
 from app.extraction.extractor import InvoiceResult, LineItem
-from app.extraction.normalize import normalize_currency, parse_amount, parse_date, parse_quantity
+from app.extraction.normalize import (normalize_bin, normalize_currency, parse_amount, parse_date, parse_quantity,
+                                      parse_rate)
 from app.processing.detect import detect_file_type
 from app.processing.types import ProcessingError
 from app.validation.rules import review_status, validate_invoice
@@ -256,14 +257,24 @@ class InvoicePatch(BaseModel):
     tax: Optional[str] = None
     total: Optional[str] = None
     currency: Optional[str] = None
+    supplier_bin: Optional[str] = None
+    supplier_address: Optional[str] = None
+    customer_bin: Optional[str] = None
+    customer_address: Optional[str] = None
+    sd_amount: Optional[str] = None
+    vat_rate: Optional[str] = None
     line_items: Optional[List[LineItemIn]] = None
 
 
 def _parse_field(name: str, raw):
     if raw is None or str(raw).strip() == "":
         return None
-    if name in ("subtotal", "tax", "total"):
+    if name in ("subtotal", "tax", "total", "sd_amount"):
         v = parse_amount(raw)
+    elif name == "vat_rate":
+        v = parse_rate(raw)
+    elif name in ("supplier_bin", "customer_bin"):
+        v = normalize_bin(raw)
     elif name == "invoice_date":
         v = parse_date(raw)[0]
     elif name == "currency":
@@ -287,7 +298,7 @@ def correct_invoice(inv_id: int, patch: InvoicePatch, uid: int = Depends(current
         new_items = [LineItem(li.description, parse_quantity(li.quantity), parse_amount(li.unit_price), parse_amount(li.amount))
                      for li in patch.line_items]
 
-    merged = InvoiceResult(inv["start_page"] or 1, inv["end_page"] or 1)
+    merged = InvoiceResult(inv["start_page"] or 1, inv["end_page"] or 1, is_mushak63=inv["is_mushak63"])
     for f in repo.EDITABLE:
         setattr(merged, f, changes[f] if f in changes else inv[f])
     merged.line_items = new_items if new_items is not None else [

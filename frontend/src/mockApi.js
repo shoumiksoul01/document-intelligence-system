@@ -47,6 +47,14 @@ const invoices = [
     confidence: { invoice_number: 0.96, total: 0.97 }, source_snippets: {}, updated_at: iso(now()),
     line_items: [li(1, 'Cleaning service (monthly)', '3.0000', '1500.0000', '4500.00'), li(2, 'Laundry service', '1.0000', '3677.8500', '3677.85')],
     validation_errors: [], corrections: [] },
+  // A made-up Mushak 6.3, the Bangladesh VAT invoice.
+  { id: 4, document_id: 3, start_page: 3, end_page: 3, invoice_number: '2026/7528', invoice_date: '2026-10-06', supplier_name: 'শাপলা ডেমো ট্রেডার্স',
+    customer_name: 'সোনার তরী ডেমো এন্টারপ্রাইজ', subtotal: '12212.53', tax: '1831.88', total: '14044.41', currency: 'BDT', review_status: 'ok',
+    is_mushak63: true, supplier_bin: '9994084960303', supplier_address: '৪৫ পরীক্ষা এভিনিউ, মতিঝিল, ঢাকা', customer_bin: '9990001110101',
+    customer_address: '১২ নমুনা সড়ক, তেজগাঁও, ঢাকা', sd_amount: '0.00', vat_rate: '15.00',
+    confidence: {}, source_snippets: {}, updated_at: iso(now()),
+    line_items: [li(1, 'প্যাকিং কার্টন', '7.0000', '465.9700', '3261.79'), li(2, 'বৈদ্যুতিক তার', '4.0000', '1020.7200', '4082.88'), li(3, 'প্রিন্টার টোনার', '6.0000', '811.3100', '4867.86')],
+    validation_errors: [], corrections: [] },
 ]
 const eventsFor = (d) => {
   const ev = [{ id: 1, stage: 'upload', status: 'ok', duration_ms: null, detail: d.original_name }]
