@@ -9,13 +9,14 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import List, Literal, Optional
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, StrictBool
 
-from app import auth
+from app import auth, storage
 from app.core.config import settings
 from app.db import repo
 from app.export import mushak61
@@ -181,6 +182,14 @@ async def upload_documents(files: List[UploadFile] = File(...), uid: int = Depen
                 os.remove(stored)
             rejected.append({"filename": name, "error": str(e)})
             continue
+        try:
+            stored = storage.keep(stored)
+        except Exception:
+            log.exception("could not store an upload")
+            if os.path.exists(stored):
+                os.remove(stored)
+            rejected.append({"filename": name, "error": "The file could not be stored. Try again in a minute."})
+            continue
         dup = repo.find_by_hash(uid, h.hexdigest())
         doc = repo.create_document(uid, name, stored, file_type, mimetypes.guess_type(name)[0], size, h.hexdigest())
         repo.add_event(doc["id"], "upload", "ok", detail=f"{size} bytes")
@@ -211,6 +220,29 @@ def document_status(doc_id: int, uid: int = Depends(current_user)):
     doc["progress"] = round(doc["pages_done"] / total, 3) if total else (1.0 if doc["status"] in ("done", "needs_review") else 0.0)
     doc["events"] = repo.get_events(doc_id)
     return doc
+
+
+# What a kept file is served as. Taken from the type found in the file, never from the name the browser sent.
+MEDIA_TYPES = {"pdf": "application/pdf", "csv": "text/csv", "xls": "application/vnd.ms-excel",
+               "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".tif": "image/tiff", ".tiff": "image/tiff"}
+
+
+@app.get("/documents/{doc_id}/file")
+def original_file(doc_id: int, uid: int = Depends(current_user)):
+    doc = repo.get_document_for(uid, doc_id)
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    try:
+        with storage.local_copy(doc["stored_path"]) as path, open(path, "rb") as f:
+            data = f.read()
+    except storage.FileMissing as e:
+        raise HTTPException(404, str(e))
+    ext = os.path.splitext(doc["stored_path"])[1].lower()
+    media = MEDIA_TYPES.get(doc["file_type"]) or IMAGE_TYPES.get(ext) or "application/octet-stream"
+    return Response(data, media_type=media, headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(doc['original_name'])}",
+        "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
 
 @app.get("/documents/{doc_id}/pages")

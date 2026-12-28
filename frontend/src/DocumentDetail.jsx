@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { getDocument, getDocInvoices, getPages, reprocess, searchInvoices } from './api.js'
+import { getDocument, getDocInvoices, getPages, reprocess, searchInvoices, viewOriginal } from './api.js'
 import InvoiceEditor from './InvoiceEditor.jsx'
 import SourcePanel from './SourcePanel.jsx'
 import { Empty, Icon, Loading, Notice, Status, friendly, isRunning } from './ui.jsx'
@@ -70,12 +70,15 @@ export default function DocumentDetail({ id, backLabel, onBack, onOpenDoc, setDi
               : <Status status={doc.status} />}
           </p>
         </div>
+        <div className="head-buttons">
+        <button className="btn" onClick={() => viewOriginal(id, doc.original_name).catch((e) => setError(friendly(e)))}>Original file</button>
         {!running && (
           <button className="btn" onClick={() => {
             if (doc.status !== 'failed' && !window.confirm('Read this file again? Your corrections and payment answers for it will be lost.')) return
             reprocess(id).then(load).catch((e) => setError(friendly(e)))
           }}><Icon name="retry" size={16} />{doc.status === 'failed' ? 'Try again' : 'Read again'}</button>
         )}
+        </div>
       </header>
 
       {error && <Notice>{error}</Notice>}

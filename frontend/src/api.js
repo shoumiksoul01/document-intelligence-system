@@ -15,6 +15,7 @@ export const listDocuments = impl.listDocuments
 export const getDocument = impl.getDocument
 export const getPages = impl.getPages
 export const getDocInvoices = impl.getDocInvoices
+export const viewOriginal = impl.viewOriginal
 export const reprocess = impl.reprocess
 export const reprocessFailed = impl.reprocessFailed
 export const searchInvoices = impl.searchInvoices

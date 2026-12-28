@@ -190,6 +190,7 @@ export const answerPayment = (id, paid_by_bank) => {
   return wait(withVat(inv))
 }
 export const downloadPurchaseRows = () => Promise.reject(new Error('The demo has no server to make the file. Sign in to the real app to download it.'))
+export const viewOriginal = () => Promise.reject(new Error('The demo keeps no files. Sign in to the real app to see originals.'))
 export const approveInvoice = (id) => {
   const inv = invoices.find((i) => i.id === Number(id)); inv.review_status = 'ok'; inv.updated_at = iso(now())
   const d = docs.find((x) => x.id === inv.document_id)

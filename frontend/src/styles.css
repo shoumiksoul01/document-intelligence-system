@@ -69,6 +69,7 @@ input::placeholder { color: #8791a8; }
 .page { max-width: 1240px; margin: 0 auto; padding: 32px 32px 64px; display: flex; flex-direction: column; gap: 18px; }
 .page-head p { margin-top: 6px; color: var(--ink-soft); }
 .page-head.split { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.head-buttons { display: flex; gap: 10px; flex-wrap: wrap; }
 .filename { overflow-wrap: anywhere; font-size: 1.6rem; }
 .back { align-self: flex-start; margin-bottom: -8px; }
 .sheet { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
