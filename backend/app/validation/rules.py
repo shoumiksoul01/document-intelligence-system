@@ -4,6 +4,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
 
+from app.extraction.normalize import norm_text
+
 TOLERANCE = Decimal("0.02")         # allowed rounding difference on a single comparison
 LOW_CONFIDENCE = 0.6
 REQUIRED = ["invoice_number", "invoice_date", "supplier_name", "total", "currency"]
@@ -23,7 +25,7 @@ def _close(a: Decimal, b: Decimal, extra: Decimal = Decimal("0")) -> bool:
 
 
 def _norm(s) -> str:
-    return "".join(ch for ch in str(s or "").lower() if ch.isalnum())
+    return norm_text(str(s or "")).replace(" ", "")
 
 
 def validate_invoice(inv, existing: list = None, today: date = None) -> list:

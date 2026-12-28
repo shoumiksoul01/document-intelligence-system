@@ -5,14 +5,16 @@ from decimal import Decimal
 from typing import Optional
 
 from .llm import LLMClient
-from .normalize import (norm_text, normalize_currency, numbers_in_text, parse_amount, parse_date,
+from .normalize import (ascii_digits, norm_text, normalize_currency, numbers_in_text, parse_amount, parse_date,
                         parse_quantity)
 from .prompts import SYSTEM_PROMPT, USER_PROMPT
 
 MAX_CHARS = 30000
 FIELDS = ["invoice_number", "invoice_date", "supplier_name", "customer_name",
           "subtotal", "tax", "total", "currency"]
-INVOICE_NO_RE = re.compile(r"invoice\s*(?:no\.?|number|#|num)\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9\-_/]{2,})", re.I)
+INVOICE_NO_RE = re.compile(
+    r"(?:(?:invoice|challan)\s*(?:no\.?|number|#|num)|(?:চালানপত্র|চালান|ইনভয়েস)\s*(?:নম্বর|নাম্বার|নং\.?))"
+    r"\s*[:\-ঃ]?\s*([A-Za-z0-9০-৯][A-Za-z0-9০-৯\-_/]{2,})", re.I)
 
 
 @dataclass
@@ -47,7 +49,7 @@ def split_invoices(pages: list) -> list:
     segments, current, current_no = [], [], None
     for number, text in pages:
         m = INVOICE_NO_RE.search(text or "")
-        page_no = m.group(1).upper() if m else None
+        page_no = ascii_digits(m.group(1)).upper() if m else None
         if page_no and current and current_no and page_no != current_no:
             segments.append(current)
             current = []
@@ -107,10 +109,13 @@ def extract_invoice(text: str, start_page: int, end_page: int, llm: LLMClient) -
         elif name == "currency":
             parsed = normalize_currency(value)
             ok = parsed is not None and (parsed.lower() in text_norm.split() or str(value).lower() in text.lower()
+                                         or (parsed == "BDT" and any(w in text_norm.split() for w in ("টাকা", "tk", "taka")))
                                          or any(sym in text for sym in ("$", "€", "£", "৳", "₹")))
         else:  # invoice_number, supplier_name, customer_name
             parsed = str(value).strip()
             ok = _grounded_text(parsed, text_norm)
+            if name == "invoice_number":
+                parsed = ascii_digits(parsed)
 
         if not ok:
             # The model gave a value the document does not contain: drop it instead of keeping an invention.

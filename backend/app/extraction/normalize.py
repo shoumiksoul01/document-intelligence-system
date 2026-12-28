@@ -1,5 +1,6 @@
 """Turn raw strings from OCR/LLM into clean values. Return None when unsure; never guess."""
 import re
+import unicodedata
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Optional, Tuple
@@ -7,10 +8,23 @@ from typing import Optional, Tuple
 CURRENCY_MAP = {
     "usd": "USD", "us$": "USD", "$": "USD", "eur": "EUR", "€": "EUR", "gbp": "GBP", "£": "GBP",
     "bdt": "BDT", "tk": "BDT", "taka": "BDT", "৳": "BDT", "inr": "INR", "₹": "INR", "rs": "INR",
+    "টাকা": "BDT",
     "aud": "AUD", "cad": "CAD", "sgd": "SGD", "aed": "AED", "jpy": "JPY", "¥": "JPY",
 }
 
+_BANGLA_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+# Bangla month names as written on invoices, including the common spelling variants.
+_BANGLA_MONTHS = {unicodedata.normalize("NFC", bangla): english for english, names in (
+    ("January", ("জানুয়ারি", "জানুয়ারী")), ("February", ("ফেব্রুয়ারি", "ফেব্রুয়ারী")), ("March", ("মার্চ",)),
+    ("April", ("এপ্রিল",)), ("May", ("মে",)), ("June", ("জুন",)), ("July", ("জুলাই",)),
+    ("August", ("আগস্ট", "অগাস্ট", "আগষ্ট")), ("September", ("সেপ্টেম্বর",)), ("October", ("অক্টোবর",)),
+    ("November", ("নভেম্বর",)), ("December", ("ডিসেম্বর",))) for bangla in names}
 _NUM_TOKEN = re.compile(r"\d[\d.,]*\d|\d")
+
+
+def ascii_digits(s: str) -> str:
+    """০-৯ -> 0-9."""
+    return s.translate(_BANGLA_DIGITS)
 
 
 def parse_amount(raw) -> Optional[Decimal]:
@@ -24,7 +38,7 @@ def parse_amount(raw) -> Optional[Decimal]:
             return None
     s = str(raw).strip()
     negative = s.startswith("(") and s.endswith(")") or s.startswith("-")
-    s = re.sub(r"[^\d.,]", "", s)
+    s = re.sub(r"[^\d.,]", "", ascii_digits(s)).strip(".,")     # the dot of "Tk." or "Rs." is not a decimal point
     if not s or not re.search(r"\d", s):
         return None
     if "," in s and "." in s:
@@ -53,7 +67,7 @@ def parse_quantity(raw) -> Optional[Decimal]:
 def normalize_currency(raw) -> Optional[str]:
     if not raw:
         return None
-    s = str(raw).strip().lower()
+    s = str(raw).strip().lower().rstrip(".")
     if s in CURRENCY_MAP:
         return CURRENCY_MAP[s]
     if re.fullmatch(r"[a-z]{3}", s):
@@ -65,11 +79,22 @@ _DATE_FORMATS_DAY_FIRST = ["%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y", "%d-%m-%y", "%d/%
 _DATE_FORMATS_OTHER = ["%Y-%m-%d", "%Y/%m/%d", "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y", "%d-%b-%Y", "%d-%b-%y"]
 
 
+def _plain_date(raw: str) -> str:
+    """Western digits, English month names and no Bangla era suffix or ordinal."""
+    s = ascii_digits(unicodedata.normalize("NFC", raw))
+    s = re.sub(r"\s*(?:ইং|খ্রিঃ|খ্রি\.?|খ্রিস্টাব্দ)\s*$", "", s.strip())
+    s = re.sub(r"(\d)(?:লা|রা|ঠা|ই|শে)(?=\s)", r"\1", s)
+    words = re.split(r"[\s,]+", s)
+    if any(w in _BANGLA_MONTHS for w in words):
+        s = " ".join(_BANGLA_MONTHS.get(w, w) for w in words)
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def parse_date(raw) -> Tuple[Optional[date], Optional[str]]:
     """Return (date, warning). Ambiguous dd/mm vs mm/dd is resolved day-first with a warning."""
     if not raw:
         return None, None
-    s = re.sub(r"\s+", " ", str(raw).strip())
+    s = _plain_date(str(raw))
     for fmt in _DATE_FORMATS_OTHER:
         try:
             return datetime.strptime(s, fmt).date(), None
@@ -89,7 +114,11 @@ def parse_date(raw) -> Tuple[Optional[date], Optional[str]]:
 
 
 def norm_text(s: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+    """Lower-cased words of any script, for comparing a value with the document it came from."""
+    # NFC: letters such as য় can be typed two ways. The zero-width joiners only change how a letter is drawn.
+    s = ascii_digits(unicodedata.normalize("NFC", s)).replace("\u200c", "").replace("\u200d", "").lower()
+    # Marks (M) must stay: Bangla vowel signs are not "alphanumeric" to str.isalnum() or \w.
+    return " ".join("".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in s).split())
 
 
 def numbers_in_text(text: str) -> set:
