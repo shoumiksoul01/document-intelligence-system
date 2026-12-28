@@ -47,10 +47,10 @@
    },
    "mean_ocr_confidence": 91.2,
    "time": {
-    "mean_s": 0.58,
-    "p50_s": 0.6,
-    "p95_s": 0.63,
-    "total_s": 9.3
+    "mean_s": 0.62,
+    "p50_s": 0.61,
+    "p95_s": 0.84,
+    "total_s": 9.9
    }
   },
   "en_scan_noisy": {
@@ -75,34 +75,34 @@
    "time": {
     "mean_s": 0.54,
     "p50_s": 0.55,
-    "p95_s": 0.6,
-    "total_s": 8.6
+    "p95_s": 0.59,
+    "total_s": 8.7
    }
   },
   "bn_digital": {
    "files": 16,
    "success_rate_pct": 100.0,
    "failure_rate_pct": 0.0,
-   "key_value_recall_pct": 63.8,
+   "key_value_recall_pct": 95.6,
    "field_recall_pct": {
-    "invoice_number": 100.0,
-    "supplier_name": 0.0,
-    "customer_name": 0.0,
+    "invoice_number": 62.5,
+    "supplier_name": 100.0,
+    "customer_name": 93.8,
     "supplier_bin": 100.0,
     "customer_bin": 100.0,
-    "supplier_address": 33.3,
-    "customer_address": 0.0,
+    "supplier_address": 100.0,
+    "customer_address": 100.0,
     "subtotal": 100.0,
     "total": 100.0,
     "tax": 100.0,
     "sd_amount": 100.0
    },
-   "mean_ocr_confidence": null,
+   "mean_ocr_confidence": 85.5,
    "time": {
-    "mean_s": 0.02,
-    "p50_s": 0.02,
-    "p95_s": 0.02,
-    "total_s": 0.3
+    "mean_s": 1.46,
+    "p50_s": 1.46,
+    "p95_s": 1.67,
+    "total_s": 23.3
    }
   },
   "bn_scan_clean": {
@@ -125,10 +125,10 @@
    },
    "mean_ocr_confidence": 85.5,
    "time": {
-    "mean_s": 1.33,
-    "p50_s": 1.32,
-    "p95_s": 1.46,
-    "total_s": 21.3
+    "mean_s": 1.39,
+    "p50_s": 1.37,
+    "p95_s": 1.85,
+    "total_s": 22.2
    }
   },
   "bn_scan_noisy": {
@@ -151,36 +151,36 @@
    },
    "mean_ocr_confidence": 81.3,
    "time": {
-    "mean_s": 1.33,
-    "p50_s": 1.33,
+    "mean_s": 1.34,
+    "p50_s": 1.36,
     "p95_s": 1.5,
-    "total_s": 21.3
+    "total_s": 21.5
    }
   },
   "mixed_digital": {
    "files": 16,
    "success_rate_pct": 100.0,
    "failure_rate_pct": 0.0,
-   "key_value_recall_pct": 100.0,
+   "key_value_recall_pct": 97.5,
    "field_recall_pct": {
     "invoice_number": 100.0,
-    "supplier_name": 100.0,
+    "supplier_name": 93.8,
     "customer_name": 100.0,
     "supplier_bin": 100.0,
     "customer_bin": 100.0,
-    "supplier_address": 100.0,
+    "supplier_address": 86.7,
     "customer_address": 100.0,
-    "subtotal": 100.0,
+    "subtotal": 93.8,
     "total": 100.0,
     "tax": 100.0,
     "sd_amount": 100.0
    },
-   "mean_ocr_confidence": null,
+   "mean_ocr_confidence": 89.8,
    "time": {
-    "mean_s": 0.02,
-    "p50_s": 0.02,
-    "p95_s": 0.05,
-    "total_s": 0.3
+    "mean_s": 1.34,
+    "p50_s": 1.37,
+    "p95_s": 1.47,
+    "total_s": 21.4
    }
   },
   "mixed_scan_clean": {
@@ -203,10 +203,10 @@
    },
    "mean_ocr_confidence": 89.8,
    "time": {
-    "mean_s": 1.24,
-    "p50_s": 1.27,
-    "p95_s": 1.37,
-    "total_s": 19.9
+    "mean_s": 1.28,
+    "p50_s": 1.3,
+    "p95_s": 1.38,
+    "total_s": 20.5
    }
   },
   "mixed_scan_noisy": {
@@ -229,10 +229,10 @@
    },
    "mean_ocr_confidence": 86.9,
    "time": {
-    "mean_s": 1.25,
-    "p50_s": 1.26,
-    "p95_s": 1.42,
-    "total_s": 20.0
+    "mean_s": 1.26,
+    "p50_s": 1.29,
+    "p95_s": 1.43,
+    "total_s": 20.2
    }
   }
  },
