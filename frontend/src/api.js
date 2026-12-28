@@ -23,3 +23,5 @@ export const patchInvoice = impl.patchInvoice
 export const approveInvoice = impl.approveInvoice
 export const semanticSearch = impl.semanticSearch
 export const getStats = impl.getStats
+export const getProfile = impl.getProfile
+export const saveProfile = impl.saveProfile

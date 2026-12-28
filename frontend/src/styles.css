@@ -214,6 +214,12 @@ mark { background: var(--marker); color: inherit; padding: 2px 3px; margin: 0 -3
 .signin-form { align-self: center; justify-self: center; width: min(380px, 100% - 40px); display: flex; flex-direction: column; gap: 14px; padding: 32px 0; }
 .signin-form h2 { font-size: 1.5rem; }
 
+/* my business */
+.business { max-width: 460px; padding: 22px; display: flex; flex-direction: column; gap: 16px; }
+.business-actions { display: flex; align-items: center; gap: 12px; }
+.business-actions .saved { color: var(--green); font-weight: 650; }
+.setup-hint { padding: 11px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
+
 /* smaller screens */
 @media (max-width: 1100px) {
   .workbench { grid-template-columns: minmax(0, 1fr); }

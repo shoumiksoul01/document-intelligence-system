@@ -63,3 +63,6 @@ export const patchInvoice = (id, body) =>
 export const approveInvoice = (id) => req(`/invoices/${id}/approve`, { method: 'POST' })
 export const semanticSearch = (q) => req('/search/semantic' + qs({ q }))
 export const getStats = () => req('/stats')
+export const getProfile = () => req('/profile')
+export const saveProfile = (body) =>
+  req('/profile', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })

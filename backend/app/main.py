@@ -3,6 +3,7 @@ import hashlib
 import logging
 import mimetypes
 import os
+import re
 import uuid
 from contextlib import asynccontextmanager
 from datetime import date
@@ -116,6 +117,29 @@ def me(uid: int = Depends(current_user)):
     if not user:
         raise HTTPException(401, "Please sign in again.")
     return {"id": user["id"], "email": user["email"]}
+
+
+# ---------------------------------------------------------------- business details
+class Profile(BaseModel):
+    company_name: str
+    bin: str
+
+
+@app.get("/profile")
+def get_profile(uid: int = Depends(current_user)):
+    return repo.get_profile(uid) or {"company_name": None, "bin": None}
+
+
+@app.put("/profile")
+def save_profile(body: Profile, uid: int = Depends(current_user)):
+    name = body.company_name.strip()
+    number = normalize_bin(body.bin)
+    if not name or len(name) > 200:
+        raise HTTPException(422, "Type your business name (at most 200 characters).")
+    if not number or not re.fullmatch(r"[0-9]{13}", number):
+        raise HTTPException(422, "A BIN has 13 digits, written like 000000000-0000.")
+    repo.save_profile(uid, name, number)
+    return {"company_name": name, "bin": number}
 
 
 # ---------------------------------------------------------------- uploads

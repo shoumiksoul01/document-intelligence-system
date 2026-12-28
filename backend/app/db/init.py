@@ -47,6 +47,9 @@ def _ensure_vat_details(repo):
                          ADD COLUMN IF NOT EXISTS sd_amount NUMERIC(14,2),
                          ADD COLUMN IF NOT EXISTS vat_rate NUMERIC(5,2),
                          ADD COLUMN IF NOT EXISTS is_mushak63 BOOLEAN NOT NULL DEFAULT FALSE""")
+        c.execute("""CREATE TABLE IF NOT EXISTS business_profiles (
+                         owner_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                         company_name TEXT NOT NULL, bin TEXT NOT NULL)""")
 
 
 def _ensure_embedding_dim(repo):

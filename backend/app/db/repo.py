@@ -62,6 +62,19 @@ def get_user(user_id):
         return c.execute("SELECT id, email, created_at FROM users WHERE id=%s", (user_id,)).fetchone()
 
 
+# ---------- business profile ----------
+def get_profile(owner_id):
+    with conn() as c:
+        return c.execute("SELECT company_name, bin FROM business_profiles WHERE owner_id=%s", (owner_id,)).fetchone()
+
+
+def save_profile(owner_id, company_name, business_bin):
+    with conn() as c:
+        c.execute("""INSERT INTO business_profiles (owner_id, company_name, bin) VALUES (%s,%s,%s)
+                     ON CONFLICT (owner_id) DO UPDATE SET company_name=EXCLUDED.company_name, bin=EXCLUDED.bin""",
+                  (owner_id, company_name, business_bin))
+
+
 # ---------- documents ----------
 # Functions used by the API take an owner id and only ever see that person's data. The two getters without an owner
 # (get_document, existing_for_duplicates' own lookup) are for the background job, which already has a document id.

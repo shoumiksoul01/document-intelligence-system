@@ -15,6 +15,12 @@ CREATE TABLE users (
 );
 CREATE UNIQUE INDEX idx_users_email ON users (lower(email));
 
+CREATE TABLE business_profiles (
+    owner_id      BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    company_name  TEXT NOT NULL,
+    bin           TEXT NOT NULL                 -- 13 digits
+);
+
 CREATE TABLE documents (
     id              BIGSERIAL PRIMARY KEY,
     owner_id        BIGINT REFERENCES users(id) ON DELETE CASCADE,

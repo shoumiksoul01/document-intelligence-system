@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { patchInvoice, approveInvoice } from './api.js'
-import { Icon, INVOICE_STATUS, Notice, Status, friendly, money } from './ui.jsx'
+import { Icon, INVOICE_STATUS, Notice, Status, formatBin, friendly, money } from './ui.jsx'
 
 const GROUPS = [
   ['Details', [['invoice_number', 'Invoice number'], ['invoice_date', 'Invoice date'], ['supplier_name', 'Supplier'], ['customer_name', 'Customer']]],
@@ -25,9 +25,7 @@ const tidy = (key, v) => {
   // Money always shows two decimals, unless the value really has more.
   return Number(n.toFixed(2)) === n ? n.toFixed(2) : String(n)
 }
-// A BIN is stored as 13 digits and printed on invoices as 9-4.
-const bin = (v) => str(v).replace(/^(\d{9})(\d{4})$/, '$1-$2')
-const shown = (k, v) => (BINS.includes(k) ? bin(v) : NUMERIC.includes(k) ? tidy(k, v) : str(v))
+const shown = (k, v) => (BINS.includes(k) ? formatBin(v) : NUMERIC.includes(k) ? tidy(k, v) : str(v))
 const toForm = (inv) => Object.fromEntries(FIELDS.map(([k]) => [k, shown(k, inv[k])]))
 const toLines = (inv) => inv.line_items.map((li) => Object.fromEntries(LINE_COLS.map(([k]) => [k, tidy(k, li[k])])))
 
@@ -211,7 +209,7 @@ export default function InvoiceEditor({ invoice, onChanged, setDirty, onFocusFie
           <ul>
             {invoice.corrections.map((c, i) => (
               <li key={i}>
-                {c.field === 'line_items' ? 'Items were edited' : <>{LABELS[c.field] || c.field}: <s>{BINS.includes(c.field) ? bin(c.old_value) || 'empty' : c.old_value ?? 'empty'}</s> changed to <strong>{BINS.includes(c.field) ? bin(c.new_value) || 'empty' : c.new_value ?? 'empty'}</strong></>}
+                {c.field === 'line_items' ? 'Items were edited' : <>{LABELS[c.field] || c.field}: <s>{BINS.includes(c.field) ? formatBin(c.old_value) || 'empty' : c.old_value ?? 'empty'}</s> changed to <strong>{BINS.includes(c.field) ? formatBin(c.new_value) || 'empty' : c.new_value ?? 'empty'}</strong></>}
                 <small>{new Date(c.created_at).toLocaleString()}</small>
               </li>
             ))}

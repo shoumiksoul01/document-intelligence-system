@@ -11,6 +11,7 @@ class FakeRepo:
     def __init__(self):
         self.users, self.docs, self.invoices, self.events, self.corrections = {}, {}, {}, [], []
         self.statuses = []
+        self.profiles = {}
         self.chunks = []          # (owner_id, document_id, text)
 
     # users
@@ -23,6 +24,11 @@ class FakeRepo:
 
     def get_user_by_email(self, email): return next((dict(u) for u in self.users.values() if u["email"].lower() == email.lower()), None)
     def get_user(self, i): return {k: v for k, v in self.users[i].items() if k != "password_hash"} if i in self.users else None
+
+    # business profile
+    def get_profile(self, owner_id): return dict(self.profiles[owner_id]) if owner_id in self.profiles else None
+    def save_profile(self, owner_id, company_name, business_bin):
+        self.profiles[owner_id] = {"company_name": company_name, "bin": business_bin}
 
     # documents
     def create_document(self, owner_id, name, path, file_type, mime, size, sha):

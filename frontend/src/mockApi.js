@@ -172,3 +172,12 @@ export const semanticSearch = (q) => wait([
   { document_id: 3, page_number: 1, original_name: 'supplier_ledger.xlsx', score: 0.61, content: `Demo result for “${q}”: Cleaning service (monthly) 3 x 1500.00 = 4500.00, Laundry service 3677.85` },
 ])
 export const getStats = () => wait({ documents_by_status: {}, invoices_needing_review: invoices.filter((i) => i.review_status === 'needs_review').length })
+
+let profile = { company_name: null, bin: null }
+export const getProfile = () => wait(profile)
+export const saveProfile = ({ company_name, bin }) => {
+  const digits = String(bin).replace(/[\s-]/g, '')
+  if (!company_name.trim() || !/^\d{13}$/.test(digits)) return Promise.reject(new Error('422: A BIN has 13 digits, written like 000000000-0000.'))
+  profile = { company_name: company_name.trim(), bin: digits }
+  return wait(profile)
+}

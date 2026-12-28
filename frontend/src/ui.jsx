@@ -2,6 +2,7 @@
 import React from 'react'
 
 const PATHS = {
+  business: 'M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 10h4a1 1 0 0 1 1 1v10M3 21h18M8 8h3M8 12h3M8 16h3',
   files: 'M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5M8 13h8M8 17h5',
   check: 'M9 11l3 3 8-8M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h10',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
@@ -15,6 +16,9 @@ const PATHS = {
   alert: 'M12 4l9 16H3zM12 10v4M12 17v.5',
   tick: 'M5 12l5 5L19 7',
 }
+
+// A BIN is stored as 13 digits and printed on invoices as 9-4.
+export const formatBin = (v) => String(v ?? '').replace(/^(\d{9})(\d{4})$/, '$1-$2')
 
 export function Icon({ name, size = 18 }) {
   return (

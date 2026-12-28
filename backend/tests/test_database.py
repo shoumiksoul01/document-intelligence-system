@@ -44,3 +44,12 @@ def test_an_ordinary_invoice_has_blank_vat_details(repo):
     doc = repo.create_document(user["id"], "g.pdf", "/tmp/g", "pdf", None, 1, "g" * 64)
     saved = repo.get_invoice(repo.save_invoice(doc["id"], InvoiceResult(1, 1), [], "ok"), user["id"])
     assert saved["is_mushak63"] is False and saved["supplier_bin"] is None and saved["sd_amount"] is None
+
+
+def test_business_details_are_saved_once_per_account(repo):
+    one, two = (repo.create_user(f"db-{os.urandom(6).hex()}@example.com", "x") for _ in range(2))
+    assert repo.get_profile(one["id"]) is None
+    repo.save_profile(one["id"], "First", "9990001110101")
+    repo.save_profile(one["id"], "Renamed", "9990001110202")
+    assert repo.get_profile(one["id"]) == {"company_name": "Renamed", "bin": "9990001110202"}
+    assert repo.get_profile(two["id"]) is None

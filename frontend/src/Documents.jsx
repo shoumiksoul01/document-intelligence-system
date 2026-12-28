@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { listDocuments, uploadFiles, reprocessFailed } from './api.js'
+import { getProfile, listDocuments, uploadFiles, reprocessFailed } from './api.js'
 import { Empty, Icon, Loading, Notice, Status, friendly, isRunning, when } from './ui.jsx'
 
 const FILTERS = [
@@ -20,6 +20,7 @@ export default function Documents({ onOpen }) {
   const [drag, setDrag] = useState(false)
   const [filter, setFilter] = useState('all')
   const [name, setName] = useState('')
+  const [noBin, setNoBin] = useState(false)
   const input = useRef()
   const depth = useRef(0)
 
@@ -28,6 +29,7 @@ export default function Documents({ onOpen }) {
     .catch((e) => setLoadError(friendly(e))), [])
 
   useEffect(() => { load() }, [load])
+  useEffect(() => { getProfile().then((p) => setNoBin(!p.bin)).catch(() => {}) }, [])
   // Poll while anything is still running so progress bars move.
   const active = (docs || []).some(isRunning)
   useEffect(() => {
@@ -72,6 +74,10 @@ export default function Documents({ onOpen }) {
         <h1>Documents</h1>
         <p>Add invoices here. They are read and checked automatically.</p>
       </header>
+
+      {noBin && (
+        <p className="setup-hint">Checking VAT purchase invoices? <a href="#/business">Add your BIN</a> so each one can be compared with it.</p>
+      )}
 
       <div className={`drop ${drag ? 'drag' : ''}`}>
         <span className="drop-icon"><Icon name="upload" size={26} /></span>
