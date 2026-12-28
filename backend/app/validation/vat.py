@@ -8,6 +8,10 @@ The rules follow section 46 of the VAT and Supplementary Duty Act 2012 as summar
 confirm each one with a VAT professional before relying on it.
 """
 import re
+from decimal import Decimal
+
+STANDARD_RATE = Decimal("15")        # percent. Reduced rates carry restrictions on credit, so they need checking.
+ROUNDING_TK = Decimal("1")           # accepted difference between the VAT printed and the VAT worked out
 
 SAFE, CHECK, AT_RISK = "safe", "check", "at_risk"
 
@@ -60,6 +64,29 @@ def _parties(inv, profile, reviewed):
     return out
 
 
+def _amount(inv, reviewed):
+    """VAT = (value + supplementary duty) x rate."""
+    rate, vat, value = inv.get("vat_rate"), inv.get("tax"), inv.get("subtotal")
+    if vat is None or vat <= 0:
+        return [_reason("no_vat", CHECK, "tax", "No VAT amount was found, so there may be nothing to claim.")]
+    if rate is None:
+        return [_reason("rate_missing", CHECK, "vat_rate",
+                        "No single VAT rate was found. Check the rate on each line.")]
+    out = []
+    if rate != STANDARD_RATE:
+        out.append(_reason("rate_not_standard", CHECK, "vat_rate",
+                           f"The VAT rate is {rate.normalize():f}%, not {STANDARD_RATE}%. Check that this VAT can be claimed."))
+    if value is None:
+        out.append(_reason("vat_unchecked", CHECK, "subtotal",
+                           "The value before VAT was not found, so the VAT amount could not be checked."))
+        return out
+    expected = ((value + (inv.get("sd_amount") or 0)) * rate / 100).quantize(Decimal("0.01"))
+    if abs(vat - expected) > ROUNDING_TK:
+        message = f"VAT should be {expected:,} at {rate.normalize():f}%, but the invoice says {vat:,.2f}."
+        out.append(_reason("vat_amount", AT_RISK if reviewed else CHECK, "tax", message))
+    return out
+
+
 def _record(inv):
     """What the general checks already found on this invoice."""
     issues = inv.get("validation_errors") or []
@@ -81,7 +108,7 @@ def assess(inv: dict, profile: dict = None, today=None) -> dict:
         return _result([_reason("not_mushak", CHECK, None,
                                 "This is not a Mushak 6.3 VAT invoice, so its VAT credit cannot be checked.")])
     reviewed = inv.get("review_status") not in ("needs_review", "pending")       # nothing is waiting for a person
-    reasons = _parties(inv, profile, reviewed) + _record(inv)
+    reasons = _parties(inv, profile, reviewed) + _amount(inv, reviewed) + _record(inv)
     if not reviewed and not reasons:
         reasons.append(_reason("not_reviewed", CHECK, None, "This invoice is still waiting for you to check it."))
     return _result(reasons)

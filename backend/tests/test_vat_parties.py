@@ -1,5 +1,6 @@
 """VAT credit check: is it a Mushak 6.3, are both parties named on it, and is it really made out to this business?"""
 from datetime import date
+from decimal import Decimal as D
 
 import pytest
 
@@ -14,7 +15,7 @@ PROFILE = {"company_name": "Demo Buyer", "bin": MINE}
 def mushak(**kw):
     base = dict(is_mushak63=True, currency="BDT", invoice_date=date(2026, 11, 15), supplier_name="Demo Supplier",
                 supplier_bin="9995550000202", supplier_address="Motijheel, Dhaka", customer_name="Demo Buyer",
-                customer_bin=MINE, customer_address="Tejgaon, Dhaka")
+                customer_bin=MINE, customer_address="Tejgaon, Dhaka", vat_rate=D("15"), tax=D("15.00"), total=D("115.00"))
     base.update(kw)
     return sample_invoice(**base)
 
