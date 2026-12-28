@@ -76,11 +76,13 @@ def test_after_a_person_approves_it_is_not_repeated():
     assert "unread_values" not in codes
 
 
-def test_unsure_words_reach_the_stored_invoice(monkeypatch):
+def test_unsure_words_reach_the_stored_invoice(monkeypatch, tmp_path):
     text = "Invoice INV-2026-0042 2026-11-15 Acme Supplies Ltd Care Guide BD USD 125.00 12.50 137.50 50.00 100.00 25.00"
     page = PageResult(page_number=1, text=text, method="ocr", unsure=["INV-2026-0042"])
     monkeypatch.setattr(services, "process_file", lambda *a, **k: ExtractedDocument("image", [page]))
-    store = store_for("x.png")
+    upload = tmp_path / "x.png"
+    upload.write_bytes(b"not read: process_file is replaced")
+    store = store_for(str(upload))
     assert services.process_document(1, store, GoodLLM()) == "needs_review"
     assert [(i.rule, i.field) for i in store.invoices[0]["issues"]] == [("unclear_scan", "invoice_number")]
 
