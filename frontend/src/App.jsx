@@ -5,6 +5,7 @@ import DocumentDetail from './DocumentDetail.jsx'
 import ReviewQueue from './ReviewQueue.jsx'
 import Search from './Search.jsx'
 import Business from './Business.jsx'
+import Privacy from './Privacy.jsx'
 import { Icon, Notice, friendly } from './ui.jsx'
 
 const NAV = [
@@ -17,6 +18,7 @@ const NAV = [
 // The address bar holds the current screen (#/documents/12) so Back and Refresh work.
 function parse(hash) {
   const [, page, id] = hash.split('/')
+  if (page === 'privacy') return { page, docId: null }          // readable signed in or out
   return { page: NAV.some(([p]) => p === page) ? page : 'documents', docId: Number(id) || null }
 }
 
@@ -73,6 +75,7 @@ function AuthScreen({ onDone }) {
         <button className="btn primary wide" disabled={busy}>
           {busy ? 'Please wait…' : creating ? 'Create account' : 'Sign in'}
         </button>
+        <p className="hint"><a href="#/privacy">Privacy: what happens to your documents</a></p>
       </form>
     </div>
   )
@@ -123,6 +126,7 @@ export default function App() {
     if (isDirty) dirty.current.add(id); else dirty.current.delete(id)
   }, [])
 
+  if (!user && route.page === 'privacy') return <main className="page"><Privacy backLabel="Back to sign in" /></main>
   if (!user) return <AuthScreen onDone={(u) => setUser(u.email)} />
 
   const go = (page, id) => { window.location.hash = id ? `/${page}/${id}` : `/${page}` }
@@ -161,6 +165,7 @@ export default function App() {
             : route.page === 'review' ? <ReviewQueue onOpenDoc={openDoc} />
             : route.page === 'search' ? <Search onOpenDoc={openDoc} />
             : route.page === 'business' ? <Business />
+            : route.page === 'privacy' ? <Privacy backLabel="Back to your documents" />
             : <Documents onOpen={openDoc} />}
         </div>
       </main>

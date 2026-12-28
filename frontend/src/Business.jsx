@@ -113,6 +113,7 @@ export default function Business() {
       )}
       <PurchaseRows />
       <DeleteAccount />
+      <p><a href="#/privacy">Privacy: what is stored and where</a></p>
     </>
   )
 }
