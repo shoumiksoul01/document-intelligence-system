@@ -53,3 +53,17 @@ def test_business_details_are_saved_once_per_account(repo):
     repo.save_profile(one["id"], "Renamed", "9990001110202")
     assert repo.get_profile(one["id"]) == {"company_name": "Renamed", "bin": "9990001110202"}
     assert repo.get_profile(two["id"]) is None
+
+
+def test_the_payment_answer_is_stored_and_every_change_logged(repo):
+    from app.extraction.extractor import InvoiceResult
+    user = repo.create_user(f"db-{os.urandom(6).hex()}@example.com", "x")
+    doc = repo.create_document(user["id"], "a.pdf", "p", "pdf", "application/pdf", 1, os.urandom(8).hex())
+    inv_id = repo.save_invoice(doc["id"], InvoiceResult(1, 1, is_mushak63=True), [], "ok")
+    assert repo.get_invoice(inv_id, user["id"])["paid_by_bank"] is None
+    for answer in (True, True, False):
+        repo.set_paid_by_bank(inv_id, answer)
+    saved = repo.get_invoice(inv_id, user["id"])
+    assert saved["paid_by_bank"] is False and saved["review_status"] == "ok"
+    assert [(c["field"], c["old_value"], c["new_value"]) for c in saved["corrections"]] == [
+        ("paid_by_bank", None, "yes"), ("paid_by_bank", "yes", "no")]

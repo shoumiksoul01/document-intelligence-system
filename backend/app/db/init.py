@@ -46,7 +46,8 @@ def _ensure_vat_details(repo):
                          ADD COLUMN IF NOT EXISTS customer_address TEXT,
                          ADD COLUMN IF NOT EXISTS sd_amount NUMERIC(14,2),
                          ADD COLUMN IF NOT EXISTS vat_rate NUMERIC(5,2),
-                         ADD COLUMN IF NOT EXISTS is_mushak63 BOOLEAN NOT NULL DEFAULT FALSE""")
+                         ADD COLUMN IF NOT EXISTS is_mushak63 BOOLEAN NOT NULL DEFAULT FALSE,
+                         ADD COLUMN IF NOT EXISTS paid_by_bank BOOLEAN""")
         c.execute("""CREATE TABLE IF NOT EXISTS business_profiles (
                          owner_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
                          company_name TEXT NOT NULL, bin TEXT NOT NULL)""")

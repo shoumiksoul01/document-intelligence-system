@@ -12,7 +12,7 @@ from typing import List, Optional
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 from app import auth
 from app.core.config import settings
@@ -343,6 +343,18 @@ def correct_invoice(inv_id: int, patch: InvoicePatch, uid: int = Depends(current
     issues = validate_invoice(merged, existing)
     status = "corrected" if not issues else "needs_review"
     repo.apply_correction(inv_id, changes, new_items, issues, status)
+    return _with_vat(uid, [repo.get_invoice(inv_id, uid)])[0]
+
+
+class PaymentAnswer(BaseModel):
+    paid_by_bank: Optional[StrictBool]          # true, false, or null for "not answered"
+
+
+@app.put("/invoices/{inv_id}/payment")
+def answer_payment(inv_id: int, body: PaymentAnswer, uid: int = Depends(current_user)):
+    if not repo.get_invoice(inv_id, uid):
+        raise HTTPException(404, "Invoice not found")
+    repo.set_paid_by_bank(inv_id, body.paid_by_bank)
     return _with_vat(uid, [repo.get_invoice(inv_id, uid)])[0]
 
 

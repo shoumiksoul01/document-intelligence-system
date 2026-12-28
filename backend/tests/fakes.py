@@ -80,6 +80,8 @@ class FakeRepo:
         self.invoices[i]["validation_errors"] = [{"rule": x.rule, "severity": x.severity, "field": x.field, "message": x.message}
                                                  for x in issues]
 
+    def set_paid_by_bank(self, i, answer): self.invoices[i]["paid_by_bank"] = answer
+
     def set_review_status(self, i, s): self.invoices[i]["review_status"] = s
     def search_invoices(self, owner_id, *a, **k): return [v for v in self.invoices.values() if self._owns(owner_id, v)]
 
@@ -98,6 +100,6 @@ def sample_invoice(**kw):
            "currency": "USD", "review_status": "ok", "confidence": {}, "source_snippets": {},
            "line_items": [{"position": 1, "description": "A", "quantity": D("1"), "unit_price": D("100.00"), "amount": D("100.00")}],
            "validation_errors": [], "corrections": [], "supplier_bin": None, "supplier_address": None,
-           "customer_bin": None, "customer_address": None, "sd_amount": None, "vat_rate": None, "is_mushak63": False}
+           "customer_bin": None, "customer_address": None, "sd_amount": None, "vat_rate": None, "is_mushak63": False, "paid_by_bank": None}
     inv.update(kw)
     return inv

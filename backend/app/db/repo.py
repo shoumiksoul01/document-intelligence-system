@@ -262,6 +262,18 @@ def apply_correction(inv_id, changes: dict, line_items, issues, review_status):
         _refresh_document_status(c, inv_id)
 
 
+def set_paid_by_bank(inv_id, answer):
+    """The person's answer (True, False or None). Logged like a correction; the review status is not touched."""
+    words = {True: "yes", False: "no", None: None}
+    with conn() as c:
+        old = c.execute("SELECT paid_by_bank FROM invoices WHERE id=%s FOR UPDATE", (inv_id,)).fetchone()
+        if not old or old["paid_by_bank"] is answer:
+            return
+        c.execute("INSERT INTO corrections (invoice_id, field, old_value, new_value) VALUES (%s,'paid_by_bank',%s,%s)",
+                  (inv_id, words[old["paid_by_bank"]], words[answer]))
+        c.execute("UPDATE invoices SET paid_by_bank=%s, updated_at=now() WHERE id=%s", (answer, inv_id))
+
+
 def set_review_status(inv_id, status):
     with conn() as c:
         c.execute("UPDATE invoices SET review_status=%s, updated_at=now() WHERE id=%s", (status, inv_id))

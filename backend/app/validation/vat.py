@@ -8,10 +8,14 @@ The rules follow section 46 of the VAT and Supplementary Duty Act 2012 as summar
 confirm each one with a VAT professional before relying on it.
 """
 import re
+from datetime import date
 from decimal import Decimal
 
 STANDARD_RATE = Decimal("15")        # percent. Reduced rates carry restrictions on credit, so they need checking.
 ROUNDING_TK = Decimal("1")           # accepted difference between the VAT printed and the VAT worked out
+CLAIM_PERIODS_AFTER = 6              # tax periods (months) after the month of purchase; 4 before Finance Ordinance 2025
+RETURN_DUE_DAY = 15                  # the monthly return is due by this day of the following month
+BANK_PAYMENT_ABOVE = Decimal("100000")      # a larger invoice must be paid through a bank or mobile banking
 
 SAFE, CHECK, AT_RISK = "safe", "check", "at_risk"
 
@@ -102,13 +106,56 @@ def _record(inv):
     return out
 
 
+def _months_later(day: date, months: int) -> date:
+    """The first day of the month that is `months` after the month of `day`."""
+    year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
+    return date(year, month + 1, 1)
+
+
+def claim_deadline(invoice_date: date) -> date:
+    """When the return for the last tax period that may claim this purchase is due."""
+    return _months_later(invoice_date, CLAIM_PERIODS_AFTER + 1).replace(day=RETURN_DUE_DAY)
+
+
+def _claim(inv, today):
+    """Still in time, in taka, and paid the way a large invoice must be."""
+    out = []
+    bought, total = inv.get("invoice_date"), inv.get("total")
+    if bought is None:
+        out.append(_reason("no_date", CHECK, "invoice_date", "No invoice date was found, so the claim deadline is unknown."))
+    else:
+        deadline = claim_deadline(bought)
+        shown = f"{deadline.day} {deadline:%B %Y}"
+        if today > deadline:
+            out.append(_reason("claim_expired", AT_RISK, "invoice_date", f"Too late: this had to be claimed by {shown}."))
+        elif today >= _months_later(bought, CLAIM_PERIODS_AFTER):
+            out.append(_reason("claim_last_chance", CHECK, "invoice_date",
+                               f"Last chance: claim this in the return due by {shown}."))
+    if inv.get("currency") != "BDT":
+        out.append(_reason("not_taka", CHECK, "currency", "The amounts are not marked as taka."))
+    if total is None:
+        out.append(_reason("no_total", CHECK, "total", "No total was found."))
+    elif total > BANK_PAYMENT_ABOVE:
+        paid = inv.get("paid_by_bank")
+        if paid is None:
+            out.append(_reason("payment_unknown", CHECK, "paid_by_bank",
+                               f"Above Tk {BANK_PAYMENT_ABOVE:,}: was it paid through a bank or mobile banking?"))
+        elif not paid:
+            out.append(_reason("paid_cash", AT_RISK, "paid_by_bank",
+                               f"Above Tk {BANK_PAYMENT_ABOVE:,} and not paid through a bank or mobile banking."))
+    return out
+
+
 def assess(inv: dict, profile: dict = None, today=None) -> dict:
     """inv: a stored invoice. profile: {"company_name", "bin"} or None. Returns {"status", "reasons"}."""
     if not inv.get("is_mushak63"):
         return _result([_reason("not_mushak", CHECK, None,
                                 "This is not a Mushak 6.3 VAT invoice, so its VAT credit cannot be checked.")])
     reviewed = inv.get("review_status") not in ("needs_review", "pending")       # nothing is waiting for a person
-    reasons = _parties(inv, profile, reviewed) + _amount(inv, reviewed) + _record(inv)
+    reasons = _parties(inv, profile, reviewed) + _amount(inv, reviewed) + _claim(inv, today or date.today()) + _record(inv)
     if not reviewed and not reasons:
         reasons.append(_reason("not_reviewed", CHECK, None, "This invoice is still waiting for you to check it."))
-    return _result(reasons)
+    out = _result(reasons)
+    if inv.get("invoice_date"):
+        out["claim_by"] = claim_deadline(inv["invoice_date"])
+    return out
