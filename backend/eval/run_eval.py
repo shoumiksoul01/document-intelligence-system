@@ -5,6 +5,7 @@
     python -m eval.run_eval validation --data ../data/generated        # no API key needed
     python -m eval.run_eval full       --data ../data/generated        # needs GEMINI_API_KEY
     python -m eval.run_eval report                                     # writes ../docs/EVALUATION.md
+    python -m eval.run_eval ocr --data ../data/mushak --name ocr_mushak   # Mushak samples (eval.generate_mushak)
 """
 import argparse
 import copy
@@ -13,18 +14,40 @@ import os
 import random
 import statistics
 import time
+import unicodedata
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
 from app.extraction.extractor import InvoiceResult, LineItem, extract_document
-from app.extraction.normalize import norm_text, numbers_in_text
+from app.extraction.normalize import numbers_in_text
 from app.processing.pipeline import process_file
 from app.validation.rules import validate_invoice
 
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "results")
 FIELDS = ["invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency"]
 AMOUNTS = {"subtotal", "tax", "total"}
+RECALL_TEXT = ("invoice_number", "supplier_name", "customer_name", "supplier_bin", "customer_bin",
+               "supplier_address", "customer_address")
+RECALL_AMOUNTS = ("subtotal", "total")
+MUSHAK_AMOUNTS = ("tax", "sd_amount")
+_ASCII_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+
+
+def plain(text) -> str:
+    """For scoring: letters, marks and digits of any script, Bangla digits written as 0-9.
+    (The app's norm_text keeps only a-z and 0-9, which would score every Bangla value as found.)"""
+    text = unicodedata.normalize("NFC", str(text)).translate(_ASCII_DIGITS).lower()
+    return "".join(c for c in text if unicodedata.category(c)[0] in "LMN")
+
+
+def recall_checks(truth: dict, text: str) -> dict:
+    """Which of the labelled values can be found in the extracted text. Blank labels are not counted."""
+    haystack, numbers = plain(text), numbers_in_text(text.translate(_ASCII_DIGITS))
+    checks = {f: plain(truth[f]) in haystack for f in RECALL_TEXT if truth.get(f)}
+    amounts = RECALL_AMOUNTS + (MUSHAK_AMOUNTS if truth.get("is_mushak63") else ())
+    checks |= {f: Decimal(truth[f]) in numbers for f in amounts if Decimal(truth.get(f) or 0)}
+    return checks
 
 
 def variant(rel: str) -> str:
@@ -55,9 +78,9 @@ def save(name, payload):
 
 
 # ---------------------------------------------------------------- OCR / parsing only
-def run_ocr(data, limit=None):
+def run_ocr(data, limit=None, name="ocr"):
     labels = load(data)
-    per_variant = defaultdict(lambda: {"files": 0, "ok": 0, "failed": 0, "ms": [], "recall_hits": 0, "recall_total": 0, "ocr_conf": []})
+    per_variant = defaultdict(lambda: {"files": 0, "ok": 0, "failed": 0, "ms": [], "fields": defaultdict(lambda: [0, 0]), "ocr_conf": []})
     errors = []
     for rel, truth in list(labels.items())[:limit]:
         v = per_variant[variant(rel)]
@@ -71,21 +94,19 @@ def run_ocr(data, limit=None):
             continue
         v["ms"].append((time.perf_counter() - t) * 1000)
         v["ok"] += 1
-        text, tnorm, nums = doc.full_text, norm_text(doc.full_text), numbers_in_text(doc.full_text)
         v["ocr_conf"] += [p.ocr_confidence for p in doc.pages if p.ocr_confidence is not None]
-        checks = [norm_text(truth["invoice_number"]) in tnorm, norm_text(truth["supplier_name"]) in tnorm,
-                  norm_text(truth["customer_name"]) in tnorm, Decimal(truth["total"]) in nums,
-                  Decimal(truth["subtotal"]) in nums]
-        v["recall_hits"] += sum(checks)
-        v["recall_total"] += len(checks)
+        for field, found in recall_checks(truth, doc.full_text).items():
+            v["fields"][field][0] += found
+            v["fields"][field][1] += 1
     out = {"mode": "ocr", "variants": {}, "errors": errors}
-    for name, v in per_variant.items():
-        out["variants"][name] = {"files": v["files"], "success_rate_pct": pct(v["ok"], v["files"]),
+    for variant_name, v in per_variant.items():
+        out["variants"][variant_name] = {"files": v["files"], "success_rate_pct": pct(v["ok"], v["files"]),
                                  "failure_rate_pct": pct(v["failed"], v["files"]),
-                                 "key_value_recall_pct": pct(v["recall_hits"], v["recall_total"]),
+                                 "key_value_recall_pct": pct(sum(h for h, _ in v["fields"].values()), sum(n for _, n in v["fields"].values())),
+                                 "field_recall_pct": {f: pct(h, n) for f, (h, n) in v["fields"].items()},
                                  "mean_ocr_confidence": round(statistics.mean(v["ocr_conf"]), 1) if v["ocr_conf"] else None,
                                  "time": timing(v["ms"])}
-    save("ocr", out)
+    save(name, out)
     return out
 
 
@@ -98,7 +119,7 @@ def same(field, pred, truth):
     if field == "invoice_date":
         return pred.isoformat() == truth
     if field in ("invoice_number", "supplier_name", "customer_name"):
-        return norm_text(str(pred)) == norm_text(truth)
+        return plain(pred) == plain(truth)
     return str(pred).upper() == truth.upper()
 
 
@@ -108,7 +129,7 @@ def line_item_counts(pred_items, truth_items):
     for p in pred_items:
         for t in remaining:
             if p.amount is not None and p.description and abs(p.amount - Decimal(t["amount"])) < Decimal("0.005") \
-                    and norm_text(p.description) == norm_text(t["description"]):
+                    and plain(p.description) == plain(t["description"]):
                 tp += 1
                 remaining.remove(t)
                 break
@@ -274,11 +295,12 @@ def main():
     ap.add_argument("mode", choices=["ocr", "validation", "full", "report"])
     ap.add_argument("--data", default="../data/generated")
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--name", default="ocr", help="results file name for the ocr mode")
     ap.add_argument("--sleep", type=float, default=4.0, help="seconds between LLM calls (free-tier rate limits)")
     ap.add_argument("--out", default="../docs/EVALUATION.md")
     a = ap.parse_args()
     if a.mode == "ocr":
-        print(json.dumps(run_ocr(a.data, a.limit), indent=1))
+        print(json.dumps(run_ocr(a.data, a.limit, a.name), indent=1))
     elif a.mode == "validation":
         print(json.dumps(run_validation(a.data), indent=1))
     elif a.mode == "full":
