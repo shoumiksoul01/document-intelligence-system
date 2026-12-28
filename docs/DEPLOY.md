@@ -1,8 +1,8 @@
 # Deploying on free tiers
 
-Free tiers change often. Check each provider's current limits before you rely on them. This guide has **not been run
-end to end on a hosting provider yet**: the pieces below are what the code supports, so expect to fix small things on
-the first deploy.
+Free tiers change often. Check each provider's current limits before you rely on them. This setup has been run end to
+end on Neon (database), Render (API) and Vercel (frontend): a PDF invoice was uploaded, read, validated and approved,
+and a search by meaning found it. See "Reference deployment" at the end for the exact settings.
 
 The default ("lite") setup needs three things:
 
@@ -19,6 +19,8 @@ No Redis, Celery worker or PyTorch is needed.
 1. Create a project on Neon (or Supabase) and copy the connection string.
 2. Change the start to `postgresql+psycopg://` and keep `?sslmode=require`:
    `postgresql+psycopg://USER:PASSWORD@HOST/DBNAME?sslmode=require`
+   Use the **direct** host (the one without `-pooler` in its name) and remove `channel_binding=require` if Neon added
+   it. The pooled connection can break prepared statements.
 3. Nothing else: on start the API creates the tables and the `vector` extension by itself (`app/db/init.py`).
 
 ## 2. API container
@@ -58,6 +60,29 @@ For a link with sample data and no backend, build with `npx vite build --mode de
 - **Changing the embedding size** (for example from the old 384 to 768) clears the stored search chunks at startup.
   Re-process the documents to rebuild semantic search.
 - **Shared key, no accounts:** do not leave an instance with a guessable key on the public internet.
+
+## Reference deployment
+
+This is what was actually used and checked:
+
+| Part | Service | Settings |
+|---|---|---|
+| Database | Neon (free, Singapore) | One project, default branch, direct connection string |
+| API | Render free web service (Docker, Singapore, 512 MB) | Root directory `backend/`, health check `/health` |
+| Frontend | Vercel (Hobby) | Root directory `frontend`, preset Vite, `VITE_API_URL` set to the Render URL |
+
+Order that works: database first, then the API (the schema is created on its first start), then the frontend with
+`VITE_API_URL`, and last set `CORS_ORIGINS` on the API to the frontend's URL and redeploy it.
+
+Checked after deploying: `/health` returns `{"status":"ok"}`; a request with a wrong key gets 401; a digital PDF invoice
+is read with every field matching and is approved; a search by meaning ("protective equipment") finds it.
+
+Things that came up:
+- On Render, a wrong root directory fails the build with "no such file: Dockerfile". Set it to `backend/`.
+- Vercel only lists repositories its GitHub app can see. Add this repository under the app's permissions on GitHub.
+- The first request after the API has been idle takes around 50 seconds (the free instance is waking up).
+- Google's API sometimes answers 503 when overloaded. Calls now retry up to five times with a growing, jittered wait,
+  and do not retry errors that cannot recover (for example a rejected key).
 
 ## More capacity
 
