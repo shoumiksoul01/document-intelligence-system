@@ -72,7 +72,7 @@ export default function DocumentDetail({ id, backLabel, onBack, onOpenDoc, setDi
         </div>
         {!running && (
           <button className="btn" onClick={() => {
-            if (doc.status !== 'failed' && !window.confirm('Read this file again? Your corrections to it will be replaced.')) return
+            if (doc.status !== 'failed' && !window.confirm('Read this file again? Your corrections and payment answers for it will be lost.')) return
             reprocess(id).then(load).catch((e) => setError(friendly(e)))
           }}><Icon name="retry" size={16} />{doc.status === 'failed' ? 'Try again' : 'Read again'}</button>
         )}

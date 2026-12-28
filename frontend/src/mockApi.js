@@ -55,6 +55,13 @@ const invoices = [
     confidence: {}, source_snippets: {}, updated_at: iso(now()),
     line_items: [li(1, 'প্যাকিং কার্টন', '7.0000', '465.9700', '3261.79'), li(2, 'বৈদ্যুতিক তার', '4.0000', '1020.7200', '4082.88'), li(3, 'প্রিন্টার টোনার', '6.0000', '811.3100', '4867.86')],
     validation_errors: [], corrections: [] },
+  { id: 5, document_id: 3, start_page: 4, end_page: 4, invoice_number: '2026/7531', invoice_date: '2026-11-18', supplier_name: 'Padmaful Test Supplies',
+    customer_name: 'Shonar Tori Demo Enterprise', subtotal: '120000.00', tax: '18000.00', total: '138000.00', currency: 'BDT', review_status: 'ok',
+    is_mushak63: true, supplier_bin: '9995550000202', supplier_address: '88 Demo Street, Agrabad, Chattogram', customer_bin: '9990001110101',
+    customer_address: '12 Sample Road, Tejgaon, Dhaka', sd_amount: '0.00', vat_rate: '15.00', paid_by_bank: null,
+    confidence: {}, source_snippets: {}, updated_at: iso(now()),
+    line_items: [li(1, 'Office chair', '20.0000', '6000.0000', '120000.00')],
+    validation_errors: [], corrections: [] },
 ]
 const eventsFor = (d) => {
   const ev = [{ id: 1, stage: 'upload', status: 'ok', duration_ms: null, detail: d.original_name }]
@@ -126,8 +133,10 @@ const vatOf = (i) => {
   const reasons = []
   if (!profile.bin) reasons.push({ code: 'no_profile', level: 'check', field: null, message: 'Add your BIN under My business so the buyer can be confirmed.' })
   else if (profile.bin !== i.customer_bin) reasons.push({ code: 'buyer_bin_other', level: 'at_risk', field: 'customer_bin', message: 'The invoice is made out to a different BIN.' })
+  if (Number(i.total) > 100000 && i.paid_by_bank == null) reasons.push({ code: 'payment_unknown', level: 'check', field: 'paid_by_bank', message: 'Above Tk 100,000: was it paid through a bank or mobile banking?' })
+  if (Number(i.total) > 100000 && i.paid_by_bank === false) reasons.push({ code: 'paid_cash', level: 'at_risk', field: 'paid_by_bank', message: 'Above Tk 100,000 and not paid through a bank or mobile banking.' })
   const status = reasons.some((r) => r.level === 'at_risk') ? 'at_risk' : reasons.length ? 'check' : 'safe'
-  return { status, reasons, claim_by: '2027-05-15' }
+  return { status, reasons, claim_by: '2027-05-15', asks_payment: Number(i.total) > 100000 }
 }
 const withVat = (i) => ({ ...i, vat: vatOf(i) })
 export const searchInvoices = (p = {}) => wait(invoices.filter((i) => {
@@ -170,6 +179,14 @@ export const patchInvoice = (id, body) => {
   inv.updated_at = iso(now())
   const d = docs.find((x) => x.id === inv.document_id)
   if (d && d.status !== 'processing') d.status = invoices.some((i) => i.document_id === d.id && i.review_status === 'needs_review') ? 'needs_review' : 'done'
+  return wait(withVat(inv))
+}
+export const answerPayment = (id, paid_by_bank) => {
+  const inv = invoices.find((i) => i.id === Number(id))
+  const word = (v) => (v == null ? null : v ? 'yes' : 'no')
+  inv.corrections.push({ field: 'paid_by_bank', old_value: word(inv.paid_by_bank), new_value: word(paid_by_bank), created_at: iso(now()) })
+  inv.paid_by_bank = paid_by_bank
+  inv.updated_at = iso(now())
   return wait(withVat(inv))
 }
 export const approveInvoice = (id) => {

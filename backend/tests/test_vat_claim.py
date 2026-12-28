@@ -85,3 +85,9 @@ def test_every_made_up_sample_gets_the_result_it_was_built_to_get():
         if got != s["expected_status"]:
             wrong.append((s["idx"], s["plant"], s["expected_status"], got))
     assert not wrong, wrong[:5]
+
+
+def test_the_result_says_whether_to_ask_how_it_was_paid():
+    for total, asks in ((D("115000.00"), True), (D("100000.00"), False), (None, False)):
+        out = assess(sample_invoice(is_mushak63=True, total=total, paid_by_bank=True), PROFILE, date(2026, 12, 20))
+        assert out["asks_payment"] is asks

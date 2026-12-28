@@ -62,6 +62,8 @@ export const patchInvoice = (id, body) =>
   req(`/invoices/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 export const approveInvoice = (id) => req(`/invoices/${id}/approve`, { method: 'POST' })
 export const semanticSearch = (q) => req('/search/semantic' + qs({ q }))
+export const answerPayment = (id, paid_by_bank) =>
+  req(`/invoices/${id}/payment`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paid_by_bank }) })
 export const getStats = () => req('/stats')
 export const getProfile = () => req('/profile')
 export const saveProfile = (body) =>

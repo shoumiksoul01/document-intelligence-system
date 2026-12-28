@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { patchInvoice, approveInvoice } from './api.js'
+import { answerPayment, patchInvoice, approveInvoice } from './api.js'
 import { Icon, INVOICE_STATUS, Notice, Status, VatBadge, formatBin, friendly, longDate, money } from './ui.jsx'
 
 const GROUPS = [
@@ -10,7 +10,8 @@ const GROUPS = [
 const VAT_GROUP = ['VAT details (Mushak 6.3)', [['supplier_bin', 'Supplier BIN'], ['supplier_address', 'Supplier address'],
   ['customer_bin', 'Buyer BIN'], ['customer_address', 'Buyer address'], ['sd_amount', 'Supplementary duty'], ['vat_rate', 'VAT rate (%)']]]
 const FIELDS = [...GROUPS, VAT_GROUP].flatMap(([, f]) => f)
-const LABELS = Object.fromEntries(FIELDS)
+const LABELS = { ...Object.fromEntries(FIELDS), paid_by_bank: 'Paid through a bank' }
+const PAID = [[true, 'Yes'], [false, 'No'], [null, 'Not answered']]
 const NUMERIC = ['subtotal', 'tax', 'total', 'sd_amount', 'vat_rate']
 const BINS = ['supplier_bin', 'customer_bin']
 const LINE_COLS = [['description', 'Description'], ['quantity', 'Quantity'], ['unit_price', 'Unit price'], ['amount', 'Amount']]
@@ -99,6 +100,8 @@ export default function InvoiceEditor({ invoice, onChanged, setDirty, onFocusFie
     act('approve', () => approveInvoice(invoice.id), 'Approved.')
   }
 
+  const pay = (answer) => act('pay', () => answerPayment(invoice.id, answer), '')
+
   const setLine = (i, k, v) => setLines(lines.map((l, idx) => (idx === i ? { ...l, [k]: v } : l)))
 
   return (
@@ -131,6 +134,19 @@ export default function InvoiceEditor({ invoice, onChanged, setDirty, onFocusFie
                 </li>
               ))}
             </ul>
+          )}
+          {invoice.vat.asks_payment && (
+            <div className="payment">
+              <span id={`paid-${invoice.id}`}>Was this paid through a bank or mobile banking?</span>
+              <div className="segments" role="group" aria-labelledby={`paid-${invoice.id}`}>
+                {PAID.map(([answer, label], n) => (
+                  <button key={label} type="button" data-field={n === 0 ? 'paid_by_bank' : undefined}
+                          aria-pressed={(invoice.paid_by_bank ?? null) === answer} disabled={!!saving || dirty}
+                          onClick={() => pay(answer)}>{label}</button>
+                ))}
+              </div>
+              {dirty && <small>Save or discard your changes first.</small>}
+            </div>
           )}
           <p className="hint">{invoice.vat.status === 'safe' ? 'Passed our checks.' : 'A screening check.'} This is not tax advice.</p>
         </section>

@@ -156,6 +156,7 @@ def assess(inv: dict, profile: dict = None, today=None) -> dict:
     if not reviewed and not reasons:
         reasons.append(_reason("not_reviewed", CHECK, None, "This invoice is still waiting for you to check it."))
     out = _result(reasons)
+    out["asks_payment"] = inv.get("total") is not None and inv["total"] > BANK_PAYMENT_ABOVE
     if inv.get("invoice_date"):
         out["claim_by"] = claim_deadline(inv["invoice_date"])
     return out

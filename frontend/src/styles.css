@@ -141,6 +141,8 @@ input::placeholder { color: #8791a8; }
 .vat-result li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: baseline; gap: 9px; padding: 4px 0; }
 .vat-result .dot { width: 8px; height: 8px; border-radius: 50%; background: #c98a0b; }
 .vat-result li.at_risk .dot { background: var(--red); }
+.payment { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0; font-weight: 650; }
+.payment small { font-weight: 400; color: var(--ink-soft); }
 .vat-none { padding: 12px 20px 0; }
 .review-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) 150px 16px; }
 .reasons { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
