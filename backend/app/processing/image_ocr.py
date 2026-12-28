@@ -11,7 +11,7 @@ MIN_SIDE = 1000  # upscale small images; Tesseract works best around 300 DPI
 
 
 def preprocess(img: np.ndarray) -> np.ndarray:
-    """Grayscale, upscale, denoise, deskew and binarize a page image."""
+    """Grayscale, upscale, denoise, deskew, binarize and remove table borders from a page image."""
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
     h, w = gray.shape[:2]
     if max(h, w) < MIN_SIDE:
@@ -19,7 +19,21 @@ def preprocess(img: np.ndarray) -> np.ndarray:
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
     gray = cv2.fastNlMeansDenoising(gray, None, h=12, templateWindowSize=7, searchWindowSize=21)
     gray = _deskew(gray)
-    return cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 15)
+    binary = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 15)
+    return _remove_ruling_lines(binary)
+
+
+def _remove_ruling_lines(binary: np.ndarray) -> np.ndarray:
+    """Paint over table borders. With them in place Tesseract loses most of the text inside the cells."""
+    ink = cv2.bitwise_not(binary)
+    h, w = ink.shape[:2]
+    lines = np.zeros_like(ink)
+    # Longer than any stroke of a letter, so only rules survive the opening.
+    for size in ((max(60, w // 25), 1), (1, max(60, h // 40))):
+        lines |= cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, size))
+    cleaned = binary.copy()
+    cleaned[cv2.dilate(lines, np.ones((3, 3), np.uint8)) > 0] = 255
+    return cleaned
 
 
 def _deskew(gray: np.ndarray) -> np.ndarray:

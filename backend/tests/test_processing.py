@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 
 from app.processing.detect import detect_file_type
@@ -116,3 +118,34 @@ def test_csv_semicolon_and_latin1(csv_semicolon_latin1):
 def test_corrupted_xlsx_raises(corrupted_xlsx):
     with pytest.raises(ProcessingError):
         process_file(corrupted_xlsx)
+
+
+# ---------- ruled tables ----------
+def test_ocr_reads_amounts_inside_a_bordered_table():
+    """Invoice forms such as Mushak 6.3 are ruled tables; the borders must not hide the figures."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    from app.extraction.normalize import numbers_in_text
+    from app.processing.image_ocr import ocr_array
+
+    font = ImageFont.load_default(size=26)
+    img = Image.new("RGB", (1400, 420), "white")
+    dr = ImageDraw.Draw(img)
+    rows = [["SL", "Description", "Qty", "Unit price", "Value", "VAT", "Total"],
+            ["1", "LED light", "2", "906.96", "1,813.92", "272.09", "2,086.01"],
+            ["2", "Printer toner", "9", "133.95", "1,205.55", "180.83", "1,386.38"],
+            ["3", "Electric cable", "1", "59.05", "59.05", "8.86", "67.91"]]
+    xs = [30, 100, 430, 540, 750, 950, 1120, 1370]
+    for r, row in enumerate(rows):
+        top = 40 + r * 60
+        for c, cell in enumerate(row):
+            dr.rectangle([xs[c], top, xs[c + 1], top + 60], outline="black", width=2)
+            dr.text((xs[c] + 10, top + 14), cell, fill="black", font=font)
+
+    page = ocr_array(np.array(img)[:, :, ::-1])
+    found = numbers_in_text(page.text)
+    for value in ("906.96", "1813.92", "272.09", "2086.01", "1205.55", "1386.38", "67.91"):
+        assert Decimal(value) in found, page.text
+    # One printed row stays one line of text, so line items keep their columns together.
+    assert any("1,813.92" in line and "2,086.01" in line for line in page.text.splitlines())
