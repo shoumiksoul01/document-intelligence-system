@@ -15,6 +15,7 @@ MIN_SIDE = 1000  # upscale small images; Tesseract works best around 300 DPI
 UNSURE_BELOW = 80     # clean English pages score 82-95, pages with Bangla on them 30-70
 BANGLA_PAGE_MODE = 4  # Tesseract reads Bangla forms better as one column of mixed text sizes than as one block
 BANGLA_SHARE = 0.1    # less Bangla than this in the second reading means it was an English page after all
+UNSURE_WORD = 80      # below this a number, BIN or date is worth comparing with the paper
 
 # A serial such as CH-২০২৬-২৭২৫ has Latin letters in front of Bangla digits. The Bangla reading turns the letters
 # into digits (07-২০২৬-২৭২৫), so the prefix of a word of this shape is read again in English.
@@ -79,12 +80,13 @@ def _deskew(gray: np.ndarray) -> np.ndarray:
 def ocr_array(img: np.ndarray, page_number: int = 1) -> PageResult:
     """OCR a BGR/gray numpy image. Returns text and mean word confidence (0-100)."""
     prepared = preprocess(img)
-    text, mean_conf, _ = _read(prepared, settings.ocr_langs)
+    text, mean_conf, words = _read(prepared, settings.ocr_langs)
     # Reading English pages with the Bangla pack too loses some accuracy, so only pages that need it get it.
     if mean_conf < UNSURE_BELOW and _can_read(settings.ocr_bangla_langs):
-        second_text, second_conf, words = _read(prepared, settings.ocr_bangla_langs, BANGLA_PAGE_MODE)
+        second_text, second_conf, second_words = _read(prepared, settings.ocr_bangla_langs, BANGLA_PAGE_MODE)
         if _bangla_share(second_text) >= BANGLA_SHARE:
-            text, mean_conf = _repair_serials(prepared, second_text, words), second_conf
+            text, words = _repair_serials(prepared, second_text, second_words)
+            mean_conf = second_conf
 
     warnings = []
     if not text:
@@ -92,7 +94,8 @@ def ocr_array(img: np.ndarray, page_number: int = 1) -> PageResult:
     elif mean_conf < 60:
         warnings.append(f"Low OCR confidence ({mean_conf})")
     return PageResult(page_number=page_number, text=text, method="ocr",
-                      ocr_confidence=mean_conf, warnings=warnings)
+                      ocr_confidence=mean_conf, warnings=warnings,
+                      unsure=[w.text for w in words if w.confidence < UNSURE_WORD and any(c.isdigit() for c in w.text)])
 
 
 def _read(prepared: np.ndarray, lang: str, page_mode: int = 6) -> tuple:
@@ -129,16 +132,19 @@ def _read_word(prepared: np.ndarray, box: tuple, lang: str) -> str:
         return ""  # the first reading stands
 
 
-def _repair_serials(prepared: np.ndarray, text: str, words: list) -> str:
-    for word in words:
+def _repair_serials(prepared: np.ndarray, text: str, words: list) -> tuple:
+    """Returns the text and the words with each mixed serial's prefix put right."""
+    words = list(words)
+    for i, word in enumerate(words):
         m = _MIXED_SERIAL.match(word.text)
         # A prefix with no Latin letter or digit in it is Bangla and was read by the right pack already.
         if not m or not any(c.isascii() and c.isalnum() for c in m["prefix"]):
             continue
         english = _LATIN_PREFIX.match(_read_word(prepared, word.box, settings.ocr_langs))
         if english:
-            text = text.replace(word.text, english[1] + m["rest"])
-    return text
+            words[i] = word._replace(text=english[1] + m["rest"])
+            text = text.replace(word.text, words[i].text)
+    return text, words
 
 
 @lru_cache(maxsize=1)

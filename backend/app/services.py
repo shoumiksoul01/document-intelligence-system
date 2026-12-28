@@ -9,7 +9,7 @@ from app.extraction.embeddings import chunk_text
 from app.extraction.extractor import extract_document
 from app.processing.pipeline import process_file
 from app.processing.types import ProcessingError
-from app.validation.rules import review_status, validate_invoice
+from app.validation.rules import review_status, unclear_values, validate_invoice
 
 
 class Timer:
@@ -59,7 +59,8 @@ def process_document(doc_id: int, store, llm, embedder=None) -> str:
         existing = store.existing_for_duplicates(doc_id)
         needs_review = not results
         for r in results:
-            issues = validate_invoice(r, existing)
+            unsure = [w for p in extracted.pages if r.start_page <= p.page_number <= r.end_page for w in p.unsure]
+            issues = validate_invoice(r, existing) + unclear_values(r, unsure)
             status = review_status(issues)
             store.save_invoice(doc_id, r, issues, status)
             existing.append({"id": None, "invoice_number": r.invoice_number, "supplier_name": r.supplier_name,

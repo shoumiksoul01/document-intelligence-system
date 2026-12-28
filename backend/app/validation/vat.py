@@ -91,7 +91,7 @@ def _amount(inv, reviewed):
     return out
 
 
-def _record(inv):
+def _record(inv, reviewed):
     """What the general checks already found on this invoice."""
     issues = inv.get("validation_errors") or []
     rules = {i["rule"] for i in issues}
@@ -103,6 +103,9 @@ def _record(inv):
                            "Another invoice has the same supplier, date and total."))
     if any(i["rule"] in SUM_RULES and i["severity"] == "error" for i in issues):
         out.append(_reason("sums_wrong", CHECK, "total", "The figures on this invoice do not add up."))
+    unread = [i for i in issues if i["rule"] in ("unclear_scan", "unchecked_total")]
+    if unread and not reviewed:              # one line here: the list of things to check names each value
+        out.append(_reason("unread_values", CHECK, unread[0]["field"], "Compare some values with the paper invoice first."))
     return out
 
 
@@ -152,7 +155,7 @@ def assess(inv: dict, profile: dict = None, today=None) -> dict:
         return _result([_reason("not_mushak", CHECK, None,
                                 "This is not a Mushak 6.3 VAT invoice, so its VAT credit cannot be checked.")])
     reviewed = inv.get("review_status") not in ("needs_review", "pending")       # nothing is waiting for a person
-    reasons = _parties(inv, profile, reviewed) + _amount(inv, reviewed) + _claim(inv, today or date.today()) + _record(inv)
+    reasons = _parties(inv, profile, reviewed) + _amount(inv, reviewed) + _claim(inv, today or date.today()) + _record(inv, reviewed)
     if not reviewed and not reasons:
         reasons.append(_reason("not_reviewed", CHECK, None, "This invoice is still waiting for you to check it."))
     out = _result(reasons)
