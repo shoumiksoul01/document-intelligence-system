@@ -149,3 +149,35 @@ def test_ocr_reads_amounts_inside_a_bordered_table():
         assert Decimal(value) in found, page.text
     # One printed row stays one line of text, so line items keep their columns together.
     assert any("1,813.92" in line and "2,086.01" in line for line in page.text.splitlines())
+
+
+# ---------- preprocessing ----------
+def _page_with_text():
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", (1200, 300), "white")
+    ImageDraw.Draw(img).text((60, 110), "Total amount 1,813.92 Invoice 2026/9864", fill="black",
+                             font=ImageFont.load_default(size=40))
+    return img
+
+
+def test_preprocessing_keeps_the_grey_edges_of_letters():
+    """Reducing the page to pure black and white loses the thin strokes that Bangla letters depend on."""
+    import numpy as np
+
+    from app.processing.image_ocr import preprocess
+
+    page = preprocess(np.array(_page_with_text())[:, :, ::-1])
+    assert len(np.unique(page)) > 2
+
+
+def test_ocr_reads_a_page_with_a_strong_shadow():
+    import numpy as np
+
+    from app.extraction.normalize import numbers_in_text
+    from app.processing.image_ocr import ocr_array
+
+    img = np.array(_page_with_text())[:, :, ::-1]
+    ramp = np.linspace(0.3, 1.0, img.shape[1])[None, :, None]     # a phone photo lit from one side
+    page = ocr_array((img * ramp).astype(np.uint8))
+    assert Decimal("1813.92") in numbers_in_text(page.text), page.text

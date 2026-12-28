@@ -11,27 +11,33 @@ MIN_SIDE = 1000  # upscale small images; Tesseract works best around 300 DPI
 
 
 def preprocess(img: np.ndarray) -> np.ndarray:
-    """Grayscale, upscale, denoise, deskew, binarize and remove table borders from a page image."""
+    """Grayscale, upscale, deskew, even out the lighting and remove table borders from a page image.
+
+    The page stays grayscale: Tesseract reads the soft edges of letters, which matters a lot for Bangla.
+    """
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
     h, w = gray.shape[:2]
     if max(h, w) < MIN_SIDE:
         scale = MIN_SIDE / max(h, w)
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-    gray = cv2.fastNlMeansDenoising(gray, None, h=12, templateWindowSize=7, searchWindowSize=21)
-    gray = _deskew(gray)
-    binary = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 15)
-    return _remove_ruling_lines(binary)
+    return _remove_ruling_lines(_flatten_lighting(_deskew(gray)))
 
 
-def _remove_ruling_lines(binary: np.ndarray) -> np.ndarray:
+def _flatten_lighting(gray: np.ndarray) -> np.ndarray:
+    """Divide by the estimated paper colour, so shadows in a photo become white again."""
+    paper = cv2.medianBlur(cv2.dilate(gray, np.ones((7, 7), np.uint8)), 31)    # the dilation wipes out the text
+    return cv2.divide(gray, paper, scale=255)
+
+
+def _remove_ruling_lines(gray: np.ndarray) -> np.ndarray:
     """Paint over table borders. With them in place Tesseract loses most of the text inside the cells."""
-    ink = cv2.bitwise_not(binary)
+    _, ink = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
     h, w = ink.shape[:2]
     lines = np.zeros_like(ink)
     # Longer than any stroke of a letter, so only rules survive the opening.
     for size in ((max(60, w // 25), 1), (1, max(60, h // 40))):
         lines |= cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, size))
-    cleaned = binary.copy()
+    cleaned = gray.copy()
     cleaned[cv2.dilate(lines, np.ones((3, 3), np.uint8)) > 0] = 255
     return cleaned
 
