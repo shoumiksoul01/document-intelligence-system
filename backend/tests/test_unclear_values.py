@@ -83,3 +83,20 @@ def test_unsure_words_reach_the_stored_invoice(monkeypatch):
     store = store_for("x.png")
     assert services.process_document(1, store, GoodLLM()) == "needs_review"
     assert [(i.rule, i.field) for i in store.invoices[0]["issues"]] == [("unclear_scan", "invoice_number")]
+
+
+def line(price, amount):
+    return invoice(is_mushak63=True, subtotal=Decimal(amount), tax=Decimal("0"), total=Decimal(amount),
+                   line_items=[LineItem("a", Decimal(2), Decimal(price), Decimal(amount))])
+
+
+def test_a_price_far_above_what_the_line_is_worth_is_pointed_out():
+    issues = [i for i in validate_invoice(line("9020.92", "2041.44")) if i.rule == "unlikely_price"]
+    assert [(i.severity, i.field) for i in issues] == [("warning", "line_items[1]")]
+    codes = [r["code"] for r in assess(dict(stored("needs_review", "unlikely_price")))["reasons"]]
+    assert "unread_values" in codes
+
+
+def test_an_ordinary_discount_is_not():
+    for price, amount in (("100.00", "180.00"), ("100.00", "100.00")):
+        assert "unlikely_price" not in [i.rule for i in validate_invoice(line(price, amount))]

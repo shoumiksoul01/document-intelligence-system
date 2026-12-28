@@ -76,6 +76,10 @@ def validate_invoice(inv, existing: list = None, today: date = None) -> list:
             if not _close(expected, li.amount) and not (mushak and li.amount < expected):
                 issues.append(Issue("line_item_mismatch", "error", f"line_items[{i}]",
                                     f"Line {i}: {li.quantity} x {li.unit_price} = {expected}, but amount is {li.amount}"))
+            elif li.amount > 0 and expected > 2 * li.amount:       # more than a half-price discount: likely misread
+                issues.append(Issue("unlikely_price", "warning", f"line_items[{i}]",
+                                    f"Line {i}: {li.quantity} x {li.unit_price} = {expected}, far above the amount "
+                                    f"{li.amount}. Check the price."))
         if li.amount is not None:
             line_sum += li.amount
             line_amounts += 1

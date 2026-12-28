@@ -103,7 +103,7 @@ def _record(inv, reviewed):
                            "Another invoice has the same supplier, date and total."))
     if any(i["rule"] in SUM_RULES and i["severity"] == "error" for i in issues):
         out.append(_reason("sums_wrong", CHECK, "total", "The figures on this invoice do not add up."))
-    unread = [i for i in issues if i["rule"] in ("unclear_scan", "unchecked_total")]
+    unread = [i for i in issues if i["rule"] in ("unclear_scan", "unchecked_total", "unlikely_price")]
     if unread and not reviewed:              # one line here: the list of things to check names each value
         out.append(_reason("unread_values", CHECK, unread[0]["field"], "Compare some values with the paper invoice first."))
     return out
