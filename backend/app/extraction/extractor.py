@@ -5,13 +5,17 @@ from decimal import Decimal
 from typing import Optional
 
 from .llm import LLMClient
-from .normalize import (ascii_digits, norm_text, normalize_currency, numbers_in_text, parse_amount, parse_date,
+from .normalize import (ascii_digits, norm_text, normalize_bin, parse_rate, normalize_currency, numbers_in_text, parse_amount, parse_date,
                         parse_quantity)
-from .prompts import SYSTEM_PROMPT, USER_PROMPT
+from .prompts import MUSHAK_EXTRA, SYSTEM_PROMPT, USER_PROMPT
 
 MAX_CHARS = 30000
 FIELDS = ["invoice_number", "invoice_date", "supplier_name", "customer_name",
           "subtotal", "tax", "total", "currency"]
+MUSHAK_FIELDS = ["supplier_bin", "supplier_address", "customer_bin", "customer_address", "sd_amount", "vat_rate"]
+# The form number as printed or as OCR tends to read it, or the Bangla title of the form. "Tax Invoice" is too general.
+MUSHAK_RE = re.compile(r"(?:mus[h]?[ao]k|মূসক|মুসক)\s*[-–—:]?\s*[6৬]\s*[.,·]{0,2}\s*[3৩](?![0-9০-৯])|কর\s+চালানপত্র",
+                       re.IGNORECASE)
 INVOICE_NO_RE = re.compile(
     r"(?:(?:invoice|challan)\s*(?:no\.?|number|#|num)|(?:চালানপত্র|চালান|ইনভয়েস)\s*(?:নম্বর|নাম্বার|নং\.?))"
     r"\s*[:\-ঃ]?\s*([A-Za-z0-9০-৯][A-Za-z0-9০-৯\-_/]{2,})", re.I)
@@ -49,6 +53,17 @@ class InvoiceResult:
     sd_amount: Optional[Decimal] = None
     vat_rate: Optional[Decimal] = None
     is_mushak63: bool = False
+
+
+def is_mushak63(text: str) -> bool:
+    return bool(MUSHAK_RE.search(text))
+
+
+def _bin_on_page(value: str, text: str) -> bool:
+    if not re.fullmatch(r"[0-9]{13}", value):                  # malformed: look for it as written
+        return _grounded_text(value, norm_text(text))
+    printed = re.findall(r"(?<!\d)\d{9}[ \t]*[-–]?[ \t]*\d{4}(?!\d)", ascii_digits(text))
+    return value in {re.sub(r"\D", "", p) for p in printed}
 
 
 def split_invoices(pages: list) -> list:
@@ -94,22 +109,33 @@ def _grounded_text(value: str, text_norm: str) -> bool:
 
 def extract_invoice(text: str, start_page: int, end_page: int, llm: LLMClient) -> InvoiceResult:
     res = InvoiceResult(start_page, end_page)
-    raw = llm.complete_json(SYSTEM_PROMPT, USER_PROMPT.format(text=text[:MAX_CHARS]))
+    res.is_mushak63 = is_mushak63(text)
+    prompt = USER_PROMPT.format(text=text[:MAX_CHARS])
+    if res.is_mushak63:
+        prompt = prompt.replace("DOCUMENT TEXT:", MUSHAK_EXTRA + "DOCUMENT TEXT:", 1)
+    raw = llm.complete_json(SYSTEM_PROMPT, prompt)
     text_norm = norm_text(text)
     amounts_in_doc = numbers_in_text(text)
 
-    for name in FIELDS:
+    for name in FIELDS + (MUSHAK_FIELDS if res.is_mushak63 else []):
         value, conf, evidence = _field(raw, name)
         if value in (None, "", "null"):
             continue
         parsed, ok = None, False
 
-        if name in ("subtotal", "tax", "total"):
+        if name in ("subtotal", "tax", "total", "sd_amount"):
             parsed = parse_amount(value)
             ok = parsed is not None and parsed in amounts_in_doc
+        elif name in ("supplier_bin", "customer_bin"):
+            parsed = normalize_bin(value)
+            ok = parsed is not None and _bin_on_page(parsed, text)
+        elif name == "vat_rate":
+            parsed = parse_rate(value)
+            ok = parsed is not None and any(Decimal(p) == parsed for p in
+                                            re.findall(r"(\d{1,3}(?:\.\d+)?)\s*%", ascii_digits(text)))
         elif name == "invoice_date":
             parsed, warn = parse_date(value)
-            if warn:
+            if warn and not res.is_mushak63:       # Bangladeshi forms are always day first
                 res.warnings.append(f"invoice_date: {warn}")
             # date text may be formatted differently from the ISO value, so ground on the evidence snippet
             ok = parsed is not None and (_grounded_text(str(value), text_norm) or
@@ -127,11 +153,16 @@ def extract_invoice(text: str, start_page: int, end_page: int, llm: LLMClient) -
 
         if not ok:
             # The model gave a value the document does not contain: drop it instead of keeping an invention.
-            res.warnings.append(f"{name}: value '{value}' not found in document text; removed")
+            # (A Mushak 6.3 is always in taka, so its currency is set below and needs no warning.)
+            if not (name == "currency" and res.is_mushak63):
+                res.warnings.append(f"{name}: value '{value}' not found in document text; removed")
             continue
         setattr(res, name, parsed)
         res.confidence[name] = conf
         res.evidence[name] = evidence
+
+    if res.is_mushak63:
+        res.currency = "BDT"
 
     for item in raw.get("line_items") or []:
         if not isinstance(item, dict):
