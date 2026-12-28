@@ -1,0 +1,6 @@
+# Optional extras for the Celery + local-embeddings setup (docker-compose.celery.yml).
+# The default (lite) setup does not need any of this.
+-r requirements.txt
+celery[redis]==5.5.*
+redis==5.2.1
+sentence-transformers

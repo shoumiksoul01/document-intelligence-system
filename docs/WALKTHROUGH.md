@@ -17,7 +17,7 @@ link with "anyone with the link", and put the link in the README. Speak in your 
 | Time | Show | Say |
 |---|---|---|
 | 0:00 | Title and README | What the system does: reads invoices in any format, extracts fields, checks the numbers, flags doubtful ones, searchable. |
-| 0:30 | Architecture diagram in `ARCHITECTURE.md` | Browser, FastAPI, Redis and Celery workers, PostgreSQL with pgvector. Heavy work runs in the background. |
+| 0:30 | Architecture diagram in `ARCHITECTURE.md` | Browser, FastAPI, a background job thread (Redis and Celery workers optional), PostgreSQL with pgvector. Heavy work runs in the background. |
 | 1:15 | Upload 5 files at once on the Documents screen | Mixed formats in one upload. Show statuses and the progress bars moving. The corrupted file is rejected or fails cleanly. |
 | 2:15 | Open the digital PDF | Fields, how sure the system is per field, line items. Click a field to highlight it in the text that was read. Digital PDF used the text layer, no OCR. Show the processing history and timings. |
 | 3:00 | Open the scanned image and the noisy JPG | OCR was used. Show the extracted text. Point out any field with lower confidence. |
@@ -31,6 +31,6 @@ link with "anyone with the link", and put the link in the README. Speak in your 
 
 ## Tips
 
-- Keep the terminal visible once, showing `docker compose up` logs while a file is processing, to prove the worker runs the job.
+- Keep the terminal visible once, showing `docker compose up` logs while a file is processing, to prove the background job runs.
 - If something fails on camera, say what happened and show the error message; it is better than cutting it.
 - Mention the AI-assisted development openly, as described in `PROMPTS.md`.

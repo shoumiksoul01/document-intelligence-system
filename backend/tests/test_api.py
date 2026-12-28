@@ -8,7 +8,7 @@ from datetime import datetime
 
 import pytest
 
-for _pkg in ("fastapi", "httpx", "multipart", "psycopg", "pgvector", "celery"):
+for _pkg in ("fastapi", "httpx", "multipart", "psycopg", "pgvector"):
     pytest.importorskip(_pkg)        # skipped where the web stack is not installed (it is in the Docker image)
 
 from fastapi.testclient import TestClient  # noqa: E402

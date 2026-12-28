@@ -1,9 +1,11 @@
-"""REST API. Heavy work (OCR, LLM, embeddings) runs in Celery workers, never in a request."""
+"""REST API. Heavy work (OCR, LLM, embeddings) runs as a background job (app.jobs), never inside a request."""
 import hashlib
 import hmac
+import logging
 import mimetypes
 import os
 import uuid
+from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
 from typing import List, Optional
@@ -20,7 +22,23 @@ from app.processing.detect import detect_file_type
 from app.processing.types import ProcessingError
 from app.validation.rules import review_status, validate_invoice
 
-app = FastAPI(title="Document Intelligence API", version="1.0")
+log = logging.getLogger("docint.api")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    """On start: make sure the schema exists, then re-queue documents an earlier run left unfinished."""
+    try:
+        from app import jobs
+        from app.db import init
+        init.ensure_schema()
+        jobs.recover_pending()
+    except Exception:
+        log.exception("startup tasks failed (is the database reachable?)")
+    yield
+
+
+app = FastAPI(title="Document Intelligence API", version="1.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","),
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -31,8 +49,8 @@ def require_key(x_api_key: str = Header(default="")):
 
 
 def enqueue(doc_id: int):
-    from app.worker import process_document_task
-    process_document_task.delay(doc_id)
+    from app import jobs
+    jobs.enqueue(doc_id)
 
 
 @app.get("/health")
@@ -220,8 +238,8 @@ def approve_invoice(inv_id: int):
 # ---------------------------------------------------------------- search & stats
 @app.get("/search/semantic", dependencies=[Depends(require_key)])
 def semantic_search(q: str = Query(..., min_length=2), limit: int = Query(10, le=50)):
-    from app.extraction.embeddings import embed
-    return repo.semantic_search(embed([q])[0], limit)
+    from app.extraction.embeddings import embed_query
+    return repo.semantic_search(embed_query(q), limit)
 
 
 @app.get("/stats", dependencies=[Depends(require_key)])

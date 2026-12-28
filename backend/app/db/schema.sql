@@ -101,6 +101,6 @@ CREATE TABLE chunks (
     document_id  BIGINT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
     page_number  INT,
     content      TEXT NOT NULL,
-    embedding    vector(384)                    -- must match EMBEDDING_DIM
+    embedding    vector(768)                    -- must match EMBEDDING_DIM (app.db.init adjusts it)
 );
 CREATE INDEX idx_chunks_embedding ON chunks USING hnsw (embedding vector_cosine_ops);

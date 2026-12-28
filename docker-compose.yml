@@ -1,3 +1,6 @@
+# Lite stack: postgres + api + frontend. Jobs run inside the api process, embeddings come from Gemini.
+# For Redis + Celery workers + local embeddings use:
+#   docker compose -f docker-compose.yml -f docker-compose.celery.yml up --build
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -15,11 +18,6 @@ services:
       interval: 5s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-
   api:
     build: ./backend
     env_file: .env
@@ -29,22 +27,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_started
     ports:
       - "8000:8000"
-
-  worker:
-    build: ./backend
-    env_file: .env
-    command: celery -A app.worker.celery_app worker --loglevel=info --concurrency=2
-    volumes:
-      - storage:/data/storage
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_started
 
   frontend:
     build: ./frontend

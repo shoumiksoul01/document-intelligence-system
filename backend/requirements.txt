@@ -4,8 +4,6 @@ python-multipart
 sqlalchemy==2.0.*
 psycopg[binary]==3.2.*
 pgvector
-celery[redis]==5.5.*
-redis==5.2.1
 pypdf
 opencv-python-headless
 pytesseract
@@ -16,7 +14,6 @@ openpyxl
 xlrd
 charset-normalizer
 google-genai
-sentence-transformers
 pydantic>=2
 httpx
 pytest

@@ -1,0 +1,41 @@
+# Overlay: adds Redis and Celery workers and uses local sentence-transformers embeddings (384 dims).
+#   docker compose -f docker-compose.yml -f docker-compose.celery.yml up --build
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  api:
+    build:
+      context: ./backend
+      args:
+        REQUIREMENTS: requirements-full.txt
+    environment:
+      JOBS_MODE: celery
+      REDIS_URL: redis://redis:6379/0
+      EMBEDDINGS_PROVIDER: local
+      EMBEDDING_DIM: "384"
+    depends_on:
+      redis:
+        condition: service_started
+
+  worker:
+    build:
+      context: ./backend
+      args:
+        REQUIREMENTS: requirements-full.txt
+    env_file: .env
+    environment:
+      JOBS_MODE: celery
+      REDIS_URL: redis://redis:6379/0
+      EMBEDDINGS_PROVIDER: local
+      EMBEDDING_DIM: "384"
+    command: celery -A app.worker.celery_app worker --loglevel=info --concurrency=2
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started

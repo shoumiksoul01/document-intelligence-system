@@ -7,8 +7,8 @@ flowchart LR
     U[User browser<br/>React + Vite] -->|REST + X-API-Key| API[FastAPI API]
     API -->|save file, create row| FS[(Storage volume)]
     API -->|insert document| PG[(PostgreSQL<br/>+ pgvector)]
-    API -->|enqueue process_document| R[(Redis)]
-    R --> W[Celery worker]
+    API -->|enqueue process_document| R[(In-process queue<br/>or Redis + Celery)]
+    R --> W[Background job<br/>one document at a time]
     W -->|read file| FS
     W --> P1[PDF: text layer first<br/>OCR only for pages without text]
     W --> P2[Images: preprocess + Tesseract]
@@ -16,7 +16,7 @@ flowchart LR
     P1 & P2 & P3 --> X[Extraction<br/>Gemini JSON mode<br/>+ grounding check]
     X --> V[Validation rules]
     V -->|invoices, line items,<br/>errors, history| PG
-    W -->|chunks + embeddings<br/>MiniLM 384-d| PG
+    W -->|chunks + embeddings<br/>Gemini 768-d| PG
     API -->|keyword filters, semantic search| PG
 ```
 
@@ -26,7 +26,7 @@ flowchart LR
 sequenceDiagram
     participant UI as Browser
     participant API as FastAPI
-    participant Q as Redis/Celery
+    participant Q as Job queue
     participant W as Worker
     participant DB as PostgreSQL
     UI->>API: POST /documents (files)
@@ -128,7 +128,7 @@ erDiagram
         bigint document_id FK
         int page_number
         text content
-        vector embedding "384 dims"
+        vector embedding "768 dims, set by EMBEDDING_DIM"
     }
 ```
 
@@ -137,13 +137,13 @@ erDiagram
 | Decision | Why |
 |---|---|
 | FastAPI + Python instead of NestJS | OCR, pandas and the ML libraries are Python. One language means no bridge between a Node API and Python workers. |
-| Celery + Redis | Retries, one task per document, and more workers can be added to scale. |
+| In-process job thread by default, Celery + Redis optional | One thread processes one document at a time, so the API fits a 512 MB host with no Redis. `JOBS_MODE=celery` switches to separate workers for scale (`docker-compose.celery.yml`). Unfinished documents are re-queued on startup. |
 | PostgreSQL + pgvector for everything | One database holds metadata, full-text search and vectors, so there is one less service to run and keep in sync. |
 | Text layer first, OCR only when a page has no text | Digital PDFs are fast and exact. OCR is slow and error-prone, so it is only used where needed. |
 | Pages processed one at a time | A 1000-page PDF never has to sit in memory, one bad page does not fail the document, and progress can be shown. |
 | Grounding check on LLM output | The LLM can invent plausible values. Each extracted value must appear in the document text, otherwise it is removed and flagged. |
 | Gemini with JSON output | Free tier, structured output, and behind a small interface (`LLMClient`) so another provider can replace it. |
-| Local MiniLM embeddings (384 dims) | No API limits or cost. The `vector(384)` column must match the model size. |
+| Gemini embeddings (768 dims) by default, local MiniLM optional | No model to load, so memory stays low. The vector column must match `EMBEDDING_DIM`; `app.db.init` resizes it at startup (existing chunks are cleared and rebuilt by re-processing). `EMBEDDINGS_PROVIDER=local` uses MiniLM with 384 dims. |
 | Money as `Decimal` / `NUMERIC` | Floats give wrong cents. Totals are compared with a 2-cent tolerance. |
 | Corrections are logged, then re-validated | Every manual change keeps the old and new value, and the invoice is checked again. |
 

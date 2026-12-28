@@ -13,6 +13,12 @@ class Settings:
     # A PDF page with fewer characters than this is treated as scanned and sent to OCR.
     min_text_chars: int = int(os.getenv("MIN_TEXT_CHARS", "25"))
     ocr_dpi: int = int(os.getenv("OCR_DPI", "200"))
+    # inline = jobs run in a background thread of the API process (no Redis or Celery needed, fits 512 MB hosts)
+    # celery = jobs go to separate Celery workers through Redis (see docker-compose.celery.yml)
+    jobs_mode: str = os.getenv("JOBS_MODE", "inline")
+    # gemini = Gemini embedding API (no local model); local = sentence-transformers (needs requirements-full.txt)
+    embeddings_provider: str = os.getenv("EMBEDDINGS_PROVIDER", "gemini")
+    embedding_dim: int = int(os.getenv("EMBEDDING_DIM", "768"))
 
 
 settings = Settings()

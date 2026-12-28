@@ -1,6 +1,6 @@
-"""Live end-to-end test against the RUNNING stack (api + worker + postgres + redis + Gemini key).
+"""Live end-to-end test against the RUNNING stack (api + postgres + Gemini key; add the Celery overlay for worker + redis).
 
-    docker compose up -d postgres redis api worker
+    docker compose up -d postgres api
     docker compose run --rm -e API_URL=http://api:8000 api python -m pytest tests/test_live_api.py -q -s
 
 Skipped automatically when the API is not reachable.
