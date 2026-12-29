@@ -20,6 +20,9 @@ MUSHAK_RE = re.compile(r"(?:mus[h]?[ao]k|মূসক|মুসক)\s*[-–—:]
 INVOICE_NO_RE = re.compile(
     r"(?:(?:invoice|challan)\s*(?:no\.?|number|#|num)|(?:চালানপত্র|চালান|ইনভয়েস)\s*(?:নম্বর|নাম্বার|নং\.?))"
     r"\s*[:\-ঃ]?\s*([A-Za-z0-9০-৯][A-Za-z0-9০-৯\-_/]{2,})", re.I)
+# The buyer's line on a Mushak 6.3, cut before anything from the right-hand column that OCR put on the same line.
+BUYER_NAME_RE = re.compile(r"^[ \t]*(?:ক্রেতার[ \t]+নাম|name[ \t]+of[ \t]+(?:the[ \t]+)?buyer)[ \t]*[:ঃ][ \t]*"
+                           r"(.*?)[ \t]*(?=$|চালান|ইস্যু|invoice[ \t]+no|date[ \t]+of|time[ \t]+of)", re.I | re.M)
 
 
 @dataclass
@@ -174,6 +177,11 @@ def extract_invoice(text: str, start_page: int, end_page: int, llm: LLMClient) -
 
     if res.is_mushak63:
         res.currency = "BDT"
+        printed = BUYER_NAME_RE.search(text)
+        if res.customer_name is None and printed and norm_text(printed.group(1)):
+            # Gemini tends to leave a Bangla buyer name out although the form prints it under its own label.
+            res.customer_name = res.evidence["customer_name"] = printed.group(1)
+            res.confidence["customer_name"] = 0.8
         if res.vat_rate is None and _sums_show_standard_rate(res, text):
             res.vat_rate = STANDARD_RATE
             res.confidence["vat_rate"] = res.confidence.get("tax", 0.0)
