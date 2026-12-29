@@ -6,7 +6,7 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 import pytesseract
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.core.config import settings
 from .types import PageResult, ProcessingError
@@ -173,7 +173,8 @@ def load_image(path: str) -> list:
             n = getattr(im, "n_frames", 1)
             for i in range(n):
                 im.seek(i)
-                frames.append(cv2.cvtColor(np.array(im.convert("RGB")), cv2.COLOR_RGB2BGR))
+                upright = ImageOps.exif_transpose(im)      # phones note the rotation instead of turning the pixels
+                frames.append(cv2.cvtColor(np.array(upright.convert("RGB")), cv2.COLOR_RGB2BGR))
         return frames
     except (UnidentifiedImageError, OSError, ValueError) as e:
         raise ProcessingError(f"Corrupted or unreadable image: {e}")
