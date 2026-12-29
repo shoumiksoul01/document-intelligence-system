@@ -11,6 +11,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+from app.validation.supplier import supplier_message
+
 STANDARD_RATE = Decimal("15")        # percent. Reduced rates carry restrictions on credit, so they need checking.
 ROUNDING_TK = Decimal("1")           # accepted difference between the VAT printed and the VAT worked out
 CLAIM_PERIODS_AFTER = 6              # tax periods (months) after the month of purchase; 4 before Finance Ordinance 2025
@@ -68,6 +70,13 @@ def _parties(inv, profile, reviewed):
     return out
 
 
+def _expected_vat(inv):
+    value, rate = inv.get("subtotal"), inv.get("vat_rate")
+    if value is None or rate is None:
+        return None
+    return ((value + (inv.get("sd_amount") or 0)) * rate / 100).quantize(Decimal("0.01"))
+
+
 def _amount(inv, reviewed):
     """VAT = (value + supplementary duty) x rate."""
     rate, vat, value = inv.get("vat_rate"), inv.get("tax"), inv.get("subtotal")
@@ -84,7 +93,7 @@ def _amount(inv, reviewed):
         out.append(_reason("vat_unchecked", CHECK, "subtotal",
                            "The value before VAT was not found, so the VAT amount could not be checked."))
         return out
-    expected = ((value + (inv.get("sd_amount") or 0)) * rate / 100).quantize(Decimal("0.01"))
+    expected = _expected_vat(inv)
     if abs(vat - expected) > ROUNDING_TK:
         message = f"VAT should be {expected:,} at {rate.normalize():f}%, but the invoice says {vat:,.2f}."
         out.append(_reason("vat_amount", AT_RISK if reviewed else CHECK, "tax", message))
@@ -162,4 +171,8 @@ def assess(inv: dict, profile: dict = None, today=None) -> dict:
     out["asks_payment"] = inv.get("total") is not None and inv["total"] > BANK_PAYMENT_ABOVE
     if inv.get("invoice_date"):
         out["claim_by"] = claim_deadline(inv["invoice_date"])
+    # Only once nothing is waiting for a person: a misread value must not reach a supplier.
+    message = supplier_message(inv, profile, reasons, _expected_vat(inv)) if reviewed else None
+    if message:
+        out["supplier_message"] = message
     return out
