@@ -155,7 +155,9 @@ The cost is those newly flagged invoices, mostly Bangla ones whose prefix had to
 - **The VAT rules themselves.** The tests check that the code applies the rules as written. The rules come from adviser summaries and need confirmation by a VAT professional.
 - Real invoices, handwriting, photos taken on a phone, and Bijoy-font PDFs.
 
-To measure the model (needs `GEMINI_API_KEY` in `.env`; at least 10 minutes because of the free-tier pause between calls):
+To measure the model on GitHub, add the repository secret `GEMINI_API_KEY`, then run **Actions > Accuracy > Run workflow**. The report is on the run's summary page.
+
+To measure it locally (needs `GEMINI_API_KEY` in `.env`; at least 10 minutes because of the free-tier pause between calls):
 
 ```bash
 docker compose run --rm -v ./backend/eval/results:/srv/eval/results api sh -c "apt-get update && apt-get install -y chromium fonts-noto-core && python -m eval.generate_mushak --out /tmp/mushak && python -m eval.run_eval full --data /tmp/mushak --name full_mushak"

@@ -1,0 +1,59 @@
+# Measures how well the model reads the made-up Mushak 6.3 samples. Run by hand: Actions > Accuracy > Run workflow.
+# Needs the repository secret GEMINI_API_KEY. Only invented invoices are sent to Google.
+name: Accuracy
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Gemini model
+        default: gemini-3.5-flash-lite
+      invoices:
+        description: Invented invoices to make (each is read as digital PDF, clean scan and noisy scan)
+        default: "48"
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: System packages (OCR, PDF rendering, Bangla font)
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-ben fonts-noto-core poppler-utils libgl1
+      - name: Python packages
+        run: pip install -r requirements.txt
+      - name: Make the samples
+        env:
+          INVOICES: ${{ inputs.invoices }}
+        run: python -m eval.generate_mushak --n "$INVOICES" --out /tmp/mushak
+      - name: Read them with Gemini
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ inputs.model }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::Add the repository secret GEMINI_API_KEY (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          python -m eval.run_eval full --data /tmp/mushak --name full_mushak
+      - name: Summary
+        run: |
+          set -o pipefail
+          python -m eval.summary eval/results/full_mushak.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: accuracy-results
+          path: backend/eval/results/full_mushak.json
+          if-no-files-found: ignore
