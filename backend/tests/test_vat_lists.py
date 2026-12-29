@@ -52,3 +52,17 @@ def test_limit_applies_after_the_filter(client):
 
 def test_an_unknown_result_name_is_refused(client):
     assert client.get("/invoices?vat=maybe", headers=ME).status_code == 422
+
+
+def test_the_summary_adds_up_only_my_own_invoices(client):
+    out = client.get("/vat/summary", headers=ME).json()
+    assert [out["totals"][s]["count"] for s in ("safe", "check", "at_risk")] == [1, 1, 1]
+    assert float(out["totals"]["safe"]["vat"]) == 15 and [r["id"] for r in out["attention"]] == [3, 2]
+    other = {"Authorization": "Bearer " + auth.make_token(2)}
+    main.repo.create_user("two@example.com", "x")
+    assert client.get("/vat/summary", headers=other).json()["totals"]["safe"]["count"] == 0
+
+
+@pytest.mark.parametrize("month", ["2026-13", "December", "2026-1"])
+def test_a_summary_month_must_be_a_month(client, month):
+    assert client.get(f"/vat/summary?month={month}", headers=ME).status_code == 422

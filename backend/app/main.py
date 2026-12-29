@@ -26,6 +26,7 @@ from app.extraction.normalize import (normalize_bin, normalize_currency, parse_a
 from app.processing.detect import detect_file_type
 from app.processing.types import ProcessingError
 from app.validation.rules import review_status, validate_invoice
+from app.validation.summary import summarize
 from app.validation.vat import assess
 
 log = logging.getLogger("docint.api")
@@ -451,6 +452,11 @@ def approve_invoice(inv_id: int, uid: int = Depends(current_user)):
         raise HTTPException(404, "Invoice not found")
     repo.set_review_status(inv_id, "ok")
     return _with_vat(uid, [repo.get_invoice(inv_id, uid)])[0]
+
+
+@app.get("/vat/summary")
+def vat_summary(month: Optional[str] = Query(None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"), uid: int = Depends(current_user)):
+    return summarize(_with_vat(uid, repo.mushak_invoices(uid)), datetime.now(BANGLADESH).date(), month)
 
 
 # ---------------------------------------------------------------- export
