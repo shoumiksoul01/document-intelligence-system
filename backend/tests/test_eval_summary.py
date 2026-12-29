@@ -56,4 +56,10 @@ def test_the_run_records_what_came_back_for_a_wrong_field(tmp_path, monkeypatch)
     monkeypatch.setattr(run_eval, "process_file", lambda path: Doc())
     monkeypatch.setattr(run_eval, "RESULTS_DIR", str(tmp_path))
     out = run_eval.run_full("unused", sleep=0, llm=Blank())
-    assert out["wrong_values"] == [{"file": "en_digital/a.pdf", "field": "customer_name", "expected": "Tori Demo", "got": None}]
+    assert out["wrong_values"] == [{"file": "en_digital/a.pdf", "field": "customer_name", "expected": "Tori Demo", "got": None, "note": None}]
+
+
+def test_a_value_the_app_threw_away_is_said_to_be_so():
+    result = RESULT | {"wrong_values": [{"file": "a.png", "field": "customer_name", "expected": "X", "got": None,
+                                         "note": "customer_name: value 'Y' not found in document text; removed"}]}
+    assert "got `nothing` (customer_name: value 'Y' not found in document text; removed)" in summary(result)

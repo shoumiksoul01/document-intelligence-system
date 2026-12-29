@@ -25,6 +25,7 @@ def summary(result: dict) -> str:
     if result.get("wrong_values"):
         lines += [f"### Wrong values: {len(result['wrong_values'])}", ""]
         lines += [f"- {w['file']}, {w['field']}: expected `{w['expected']}`, got `{w['got'] if w['got'] is not None else 'nothing'}`"
+                  + (f" ({w['note']})" if w.get("note") else "")
                   for w in result["wrong_values"][:60]] + [""]
     if result["errors"]:
         lines += [f"### Files not read: {len(result['errors'])}", ""]

@@ -234,7 +234,8 @@ def run_full(data, limit=None, sleep=4.0, llm=None, name="full"):
         a["wrong"] += wrong
         a["flagged_wrong"] += flagged and wrong
         wrong_values += [{"file": rel, "field": f, "expected": truth.get(f),
-                          "got": None if getattr(r, f) is None else str(getattr(r, f))} for f in missed]
+                          "got": None if getattr(r, f) is None else str(getattr(r, f)),
+                          "note": next((w for w in r.warnings if w.startswith(f"{f}:")), None)} for f in missed]
         time.sleep(sleep)
     out = {"mode": "full", "model": getattr(llm, "model", "custom"), "variants": {}, "errors": errors,
            "wrong_values": wrong_values}
