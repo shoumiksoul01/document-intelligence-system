@@ -13,10 +13,16 @@ from .page import flatten_page
 from .types import PageResult, ProcessingError
 
 MIN_SIDE = 1000  # upscale small images; Tesseract works best around 300 DPI
+SKEW_SIDE = 800  # the tilt is measured on a copy this large, which is enough and much faster
 UNSURE_BELOW = 80     # clean English pages score 82-95, pages with Bangla on them 30-70
 BANGLA_PAGE_MODE = 4  # Tesseract reads Bangla forms better as one column of mixed text sizes than as one block
 BANGLA_SHARE = 0.1    # less Bangla than this in the second reading means it was an English page after all
 UNSURE_WORD = 80      # below this a number, BIN or date is worth comparing with the paper
+
+# A rough scan is full of single dark and light dots. Tesseract 5.5 drops whole Bangla lines from such a page,
+# and smoothing brings them back. A clean page reads worse smoothed, so only grainy ones are.
+GRAINY = 0.8          # clean pages score under 0.2, rough scans over 1.7
+SMOOTHING = 0.9       # radius of the Gaussian blur
 
 # A serial such as CH-২০২৬-২৭২৫ has Latin letters in front of Bangla digits. The Bangla reading turns the letters
 # into digits (07-২০২৬-২৭২৫), so the prefix of a word of this shape is read again in English.
@@ -31,17 +37,25 @@ class Word(NamedTuple):
 
 
 def preprocess(img: np.ndarray) -> np.ndarray:
-    """Cut out a photographed page, grayscale, upscale, deskew, even out the lighting and remove table borders from a page image.
+    """Cut out a photographed page, grayscale, upscale, deskew, even out the lighting and remove table borders from a page image. A grainy page is smoothed as well.
 
     The page stays grayscale: Tesseract reads the soft edges of letters, which matters a lot for Bangla.
     """
     img = flatten_page(img)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    grain = _grain(gray)
     h, w = gray.shape[:2]
     if max(h, w) < MIN_SIDE:
         scale = MIN_SIDE / max(h, w)
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-    return _remove_ruling_lines(_flatten_lighting(_deskew(gray)))
+    page = _remove_ruling_lines(_flatten_lighting(_deskew(gray)))
+    return cv2.GaussianBlur(page, (0, 0), SMOOTHING) if grain > GRAINY else page
+
+
+def _grain(gray: np.ndarray) -> float:
+    """How far the blank paper is, on average, from a despeckled copy of itself."""
+    paper = gray > np.median(gray) - 40    # most of a page is paper
+    return float(cv2.absdiff(gray, cv2.medianBlur(gray, 3))[paper].mean()) if paper.any() else 0.0
 
 
 def _flatten_lighting(gray: np.ndarray) -> np.ndarray:
@@ -65,18 +79,33 @@ def _remove_ruling_lines(gray: np.ndarray) -> np.ndarray:
 
 
 def _deskew(gray: np.ndarray) -> np.ndarray:
-    inv = cv2.bitwise_not(gray)
-    _, bw = cv2.threshold(inv, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
-    coords = np.column_stack(np.where(bw > 0))
-    if len(coords) < 50:
-        return gray
-    angle = cv2.minAreaRect(coords)[-1]
-    angle = -(90 + angle) if angle < -45 else -angle
-    if abs(angle) < 0.3 or abs(angle) > 15:   # ignore noise and implausible rotations
+    angle = _tilt(gray)
+    if abs(angle) < 0.3:    # turning softens the letters, so a page that is as good as level is left alone
         return gray
     h, w = gray.shape[:2]
     m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
     return cv2.warpAffine(gray, m, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+
+def _tilt(gray: np.ndarray) -> float:
+    """The turn, in degrees, that levels the text: the one at which rows of ink and gaps between them stand out most.
+
+    Judging by the outline of all the ink instead lets one stamp or speck near a corner decide the answer.
+    """
+    _, ink = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+    if cv2.countNonZero(ink) < 50:
+        return 0.0
+    scale = min(1.0, SKEW_SIDE / max(ink.shape))
+    ink = cv2.resize(ink, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    h, w = ink.shape
+
+    def sharpness(angle: float) -> float:
+        m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
+        rows = cv2.warpAffine(ink, m, (w, h), flags=cv2.INTER_LINEAR).sum(axis=1, dtype=np.float64)
+        return float((np.diff(rows) ** 2).sum())
+
+    rough = max(np.arange(-15, 15.1, 0.5), key=sharpness)    # a steeper tilt than this is not corrected
+    return float(max(np.arange(rough - 0.5, rough + 0.51, 0.1), key=sharpness))
 
 
 def ocr_array(img: np.ndarray, page_number: int = 1) -> PageResult:

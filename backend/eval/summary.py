@@ -22,6 +22,11 @@ def summary(result: dict) -> str:
     lines += ["", "Field and VAT figures count only the files that were read.", ""]
     if weak:
         lines += ["### Fields below 100%", ""] + weak + [""]
+    if result.get("wrong_values"):
+        lines += [f"### Wrong values: {len(result['wrong_values'])}", ""]
+        lines += [f"- {w['file']}, {w['field']}: expected `{w['expected']}`, got `{w['got'] if w['got'] is not None else 'nothing'}`"
+                  + (f" ({w['note']})" if w.get("note") else "")
+                  for w in result["wrong_values"][:60]] + [""]
     if result["errors"]:
         lines += [f"### Files not read: {len(result['errors'])}", ""]
         lines += [f"- {e['file']}: {e['error'][:200]}" for e in result["errors"][:10]] + [""]

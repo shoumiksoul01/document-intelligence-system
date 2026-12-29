@@ -196,7 +196,7 @@ def run_full(data, limit=None, sleep=4.0, llm=None, name="full"):
     labels = load(data)
     agg = defaultdict(lambda: {"files": 0, "ok": 0, "failed": 0, "ms": [], "fields": defaultdict(int),
                                "tp": 0, "np": 0, "nt": 0, "flagged": 0, "flagged_wrong": 0, "wrong": 0, "mushak": [], "seen": []})
-    errors = []
+    errors, wrong_values = [], []
     for rel, truth in list(labels.items())[:limit]:
         a = agg[variant(rel)]
         a["files"] += 1
@@ -221,8 +221,10 @@ def run_full(data, limit=None, sleep=4.0, llm=None, name="full"):
         tp, npred, ntruth = line_item_counts(r.line_items, truth["line_items"])
         a["tp"] += tp; a["np"] += npred; a["nt"] += ntruth
         unsure = [w for p in doc.pages for w in p.unsure]
+        missed = [f for f, ok in correct.items() if not ok]
         if truth.get("is_mushak63"):
             a["mushak"].append(mushak_score(truth, r, a["seen"], unsure))
+            missed += [f for f, ok in a["mushak"][-1][0].items() if not ok]
             a["seen"].append({"id": len(a["seen"]) + 1, "invoice_number": r.invoice_number, "supplier_name": r.supplier_name,
                               "total": r.total, "invoice_date": r.invoice_date})
         issues = validate_invoice(r) + unclear_values(r, unsure)
@@ -231,8 +233,12 @@ def run_full(data, limit=None, sleep=4.0, llm=None, name="full"):
         a["flagged"] += flagged
         a["wrong"] += wrong
         a["flagged_wrong"] += flagged and wrong
+        wrong_values += [{"file": rel, "field": f, "expected": truth.get(f),
+                          "got": None if getattr(r, f) is None else str(getattr(r, f)),
+                          "note": next((w for w in r.warnings if w.startswith(f"{f}:")), None)} for f in missed]
         time.sleep(sleep)
-    out = {"mode": "full", "model": getattr(llm, "model", "custom"), "variants": {}, "errors": errors}
+    out = {"mode": "full", "model": getattr(llm, "model", "custom"), "variants": {}, "errors": errors,
+           "wrong_values": wrong_values}
     for variant_name, a in agg.items():
         n = a["ok"]
         prec, rec = (a["tp"] / a["np"] if a["np"] else 0), (a["tp"] / a["nt"] if a["nt"] else 0)

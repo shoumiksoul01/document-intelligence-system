@@ -1,4 +1,5 @@
-FROM python:3.12-slim
+# Bookworm has Tesseract 5.3. The 5.5 in newer releases drops whole Bangla lines from some pages.
+FROM python:3.12-slim-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr tesseract-ocr-eng tesseract-ocr-ben poppler-utils libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
