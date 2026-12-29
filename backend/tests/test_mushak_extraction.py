@@ -85,3 +85,19 @@ def test_a_mushak_line_cannot_be_worth_more_than_quantity_times_price():
     r = extract_invoice(PAGE, 1, 1, Model())
     r.line_items[0].amount = Decimal("250.00")
     assert "line_item_mismatch" in [i.rule for i in validate_invoice(r, today=date(2026, 12, 1))]
+
+
+# The model answers "no single rate" on some invoices that do have one, seen on the live app.
+@pytest.mark.parametrize("answer", [None, ""])
+def test_a_missing_rate_is_taken_from_the_sums_when_they_show_15_percent(answer):
+    r = extract_invoice(PAGE, 1, 1, Model(vat_rate=answer))         # (190 + 19) x 15% = 31.35
+    assert r.vat_rate == Decimal("15") and r.warnings == []
+
+
+@pytest.mark.parametrize("page, changes", [
+    (PAGE.replace("৩১.৩৫", "২০.৯০"), {"tax": "২০.৯০"}),      # the VAT is not 15% of value plus duty
+    (PAGE.replace("১৫%", ""), {}),                            # 15% is not printed anywhere
+    (PAGE.replace("১৯.০০ ", ""), {"sd_amount": None}),        # without the duty the sum does not work out
+])
+def test_no_rate_is_made_up(page, changes):
+    assert extract_invoice(page, 1, 1, Model(vat_rate=None, **changes)).vat_rate is None

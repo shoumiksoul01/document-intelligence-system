@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Optional
 
+from app.validation.vat import STANDARD_RATE
 from .llm import LLMClient
 from .normalize import (ascii_digits, norm_text, normalize_bin, parse_rate, normalize_currency, numbers_in_text, parse_amount, parse_date,
                         parse_quantity)
@@ -107,6 +108,17 @@ def _grounded_text(value: str, text_norm: str) -> bool:
     return bool(v) and v in text_norm
 
 
+def _printed_rates(text: str) -> set:
+    return {Decimal(p) for p in re.findall(r"(\d{1,3}(?:\.\d+)?)\s*%", ascii_digits(text))}
+
+
+def _sums_show_standard_rate(res: InvoiceResult, text: str) -> bool:
+    """The page prints 15% and the VAT is 15% of value plus supplementary duty, to within Tk 1."""
+    if res.tax is None or res.tax <= 0 or res.subtotal is None or STANDARD_RATE not in _printed_rates(text):
+        return False
+    return abs((res.subtotal + (res.sd_amount or 0)) * STANDARD_RATE / 100 - res.tax) <= 1
+
+
 def extract_invoice(text: str, start_page: int, end_page: int, llm: LLMClient) -> InvoiceResult:
     res = InvoiceResult(start_page, end_page)
     res.is_mushak63 = is_mushak63(text)
@@ -131,8 +143,7 @@ def extract_invoice(text: str, start_page: int, end_page: int, llm: LLMClient) -
             ok = parsed is not None and _bin_on_page(parsed, text)
         elif name == "vat_rate":
             parsed = parse_rate(value)
-            ok = parsed is not None and any(Decimal(p) == parsed for p in
-                                            re.findall(r"(\d{1,3}(?:\.\d+)?)\s*%", ascii_digits(text)))
+            ok = parsed is not None and parsed in _printed_rates(text)
         elif name == "invoice_date":
             parsed, warn = parse_date(value)
             if warn and not res.is_mushak63:       # Bangladeshi forms are always day first
@@ -163,6 +174,9 @@ def extract_invoice(text: str, start_page: int, end_page: int, llm: LLMClient) -
 
     if res.is_mushak63:
         res.currency = "BDT"
+        if res.vat_rate is None and _sums_show_standard_rate(res, text):
+            res.vat_rate = STANDARD_RATE
+            res.confidence["vat_rate"] = res.confidence.get("tax", 0.0)
 
     for item in raw.get("line_items") or []:
         if not isinstance(item, dict):
