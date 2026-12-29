@@ -66,7 +66,8 @@ def is_mushak63(text: str) -> bool:
 def _bin_on_page(value: str, text: str) -> bool:
     if not re.fullmatch(r"[0-9]{13}", value):                  # malformed: look for it as written
         return _grounded_text(value, norm_text(text))
-    printed = re.findall(r"(?<!\d)\d{9}[ \t]*[-–]?[ \t]*\d{4}(?!\d)", ascii_digits(text))
+    # OCR sometimes leaves a space inside a run of digits, so single spaces are allowed between them.
+    printed = re.findall(r"(?<!\d)\d(?:[ \t]?\d){8}[ \t]*[-–]?[ \t]*\d(?:[ \t]?\d){3}(?!\d)", ascii_digits(text))
     return value in {re.sub(r"\D", "", p) for p in printed}
 
 
