@@ -1,0 +1,29 @@
+from eval.summary import summary
+
+RESULT = {"model": "gemini-x", "errors": [{"file": "bn_scan_noisy/mk_003.pdf", "error": "LLMError: rejected | 429"}],
+          "variants": {"en_digital": {"files": 16, "success_rate_pct": 93.8, "overall_field_accuracy_pct": 99.1,
+                                      "field_accuracy_pct": {"invoice_number": 100.0, "tax": 93.3},
+                                      "mushak_field_accuracy_pct": {"vat_rate": 40.0, "supplier_bin": 100.0},
+                                      "vat_result_correct_pct": 86.7, "shown_safe_but_should_not_be": 0,
+                                      "should_be_safe": 5, "safe_without_a_person": 2}}}
+
+
+def test_the_table_leads_with_what_a_person_needs():
+    text = summary(RESULT)
+    assert "gemini-x" in text
+    assert "| en_digital | 16 | 93.8 | 99.1 | 86.7 | 0 | 2 of 5 |" in text
+
+
+def test_every_field_below_100_is_listed_weakest_first():
+    text = summary(RESULT)
+    assert "en_digital: vat_rate 40.0, tax 93.3" in text and "supplier_bin" not in text
+
+
+def test_failures_are_shown():
+    assert "bn_scan_noisy/mk_003.pdf" in summary(RESULT)
+
+
+def test_a_variant_where_nothing_was_read_still_prints():
+    empty = {"model": "m", "errors": [], "variants": {"en_digital": {"files": 16, "success_rate_pct": 0.0,
+             "overall_field_accuracy_pct": 0.0, "field_accuracy_pct": {}}}}
+    assert "| en_digital | 16 | 0.0 |" in summary(empty)
