@@ -164,3 +164,24 @@ docker compose run --rm -v ./backend/eval/results:/srv/eval/results api sh -c "a
 ```
 
 The results are written to `backend/eval/results/full_mushak.json`.
+
+## 7. Phone photos
+
+Invented photos (`eval.generate_photos`): the clean scans at an angle on a darker table, unevenly lit, slightly soft. Flat paper, no fingers and no glare, so real photos will be harder. Key-value recall of the text read, without Gemini (`base_p*.json`, `after_p*.json`); 16 photos per seed:
+
+| Seed | Variant | Before % | With page cut out % |
+|---|---|---|---|
+| 42 | English | 83.9 | 87.1 |
+| 42 | Bangla | 76.5 | 90.2 |
+| 42 | Mixed | 90.4 | 88.5 |
+| 7 | English | 80.3 | 78.7 |
+| 7 | Bangla | 84.9 | 98.1 |
+| 7 | Mixed | 90.2 | 94.1 |
+
+Bangla gains clearly. English and mixed move a few values either way, which is one or two fields in so small a set. The page was found in all 32 photos, and none of the 64 scans of the same seeds was changed. A page on a light table is not found and is read as before.
+
+```bash
+python -m eval.generate_mushak --n 16 --seed 42 --out ../data/mushak
+python -m eval.generate_photos --data ../data/mushak --out ../data/photos --seed 42
+python -m eval.run_eval ocr --data ../data/photos --name after_p42
+```

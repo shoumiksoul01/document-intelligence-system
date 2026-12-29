@@ -6,9 +6,10 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 import pytesseract
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.core.config import settings
+from .page import flatten_page
 from .types import PageResult, ProcessingError
 
 MIN_SIDE = 1000  # upscale small images; Tesseract works best around 300 DPI
@@ -30,10 +31,11 @@ class Word(NamedTuple):
 
 
 def preprocess(img: np.ndarray) -> np.ndarray:
-    """Grayscale, upscale, deskew, even out the lighting and remove table borders from a page image.
+    """Cut out a photographed page, grayscale, upscale, deskew, even out the lighting and remove table borders from a page image.
 
     The page stays grayscale: Tesseract reads the soft edges of letters, which matters a lot for Bangla.
     """
+    img = flatten_page(img)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
     h, w = gray.shape[:2]
     if max(h, w) < MIN_SIDE:
@@ -173,7 +175,8 @@ def load_image(path: str) -> list:
             n = getattr(im, "n_frames", 1)
             for i in range(n):
                 im.seek(i)
-                frames.append(cv2.cvtColor(np.array(im.convert("RGB")), cv2.COLOR_RGB2BGR))
+                upright = ImageOps.exif_transpose(im)      # phones note the rotation instead of turning the pixels
+                frames.append(cv2.cvtColor(np.array(upright.convert("RGB")), cv2.COLOR_RGB2BGR))
         return frames
     except (UnidentifiedImageError, OSError, ValueError) as e:
         raise ProcessingError(f"Corrupted or unreadable image: {e}")
