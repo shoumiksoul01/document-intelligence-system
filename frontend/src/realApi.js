@@ -65,17 +65,37 @@ export const approveInvoice = (id) => req(`/invoices/${id}/approve`, { method: '
 export const semanticSearch = (q) => req('/search/semantic' + qs({ q }))
 export const answerPayment = (id, paid_by_bank) =>
   req(`/invoices/${id}/payment`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paid_by_bank }) })
-// The file needs the sign-in header, so it is fetched first and then handed to the browser to save.
-export const downloadPurchaseRows = async (month) => {
-  const blob = await (await send('/export/mushak61' + qs({ month }))).blob()
+// Files need the sign-in header, so they are fetched first and then handed to the browser.
+const save = (blob, name) => {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(blob)
-  link.download = `mushak-6.1-purchase-rows-${month || 'all'}.xlsx`
+  link.download = name
   document.body.appendChild(link)
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
+export const downloadPurchaseRows = async (month) => {
+  const blob = await (await send('/export/mushak61' + qs({ month }))).blob()
+  save(blob, `mushak-6.1-purchase-rows-${month || 'all'}.xlsx`)
+}
+// PDFs and photos open in a new tab; the rest are saved. The tab is opened before the fetch, or it counts as a pop-up.
+export const viewOriginal = async (id, name) => {
+  const tab = /\.(pdf|png|jpe?g)$/i.test(name) ? window.open('', '_blank') : null
+  try {
+    const blob = await (await send(`/documents/${id}/file`)).blob()
+    if (!tab) return save(blob, name)
+    const url = URL.createObjectURL(blob)
+    tab.location = url
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+  } catch (e) {
+    tab?.close()
+    throw e
+  }
+}
+export const deleteDocument = (id) => send(`/documents/${id}`, { method: 'DELETE' })
+export const deleteAccount = (password) =>
+  send('/auth/delete-account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) })
 export const getStats = () => req('/stats')
 export const getProfile = () => req('/profile')
 export const saveProfile = (body) =>

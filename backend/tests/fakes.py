@@ -50,6 +50,20 @@ class FakeRepo:
     def list_documents(self, owner_id, status=None, limit=50, offset=0):
         return [dict(d) for d in self.docs.values() if d["owner_id"] == owner_id and (not status or d["status"] == status)]
 
+    def stored_paths(self, owner_id):
+        return [d["stored_path"] for d in self.docs.values() if d["owner_id"] == owner_id]
+
+    def delete_document(self, owner_id, i):
+        if self.docs.get(i, {}).get("owner_id") == owner_id:
+            del self.docs[i]
+            self.invoices = {k: v for k, v in self.invoices.items() if v["document_id"] != i}
+
+    def delete_user(self, i):
+        for doc in [d["id"] for d in self.docs.values() if d["owner_id"] == i]:
+            self.delete_document(i, doc)
+        self.profiles.pop(i, None)
+        self.users.pop(i, None)
+
     def count_documents(self, owner_id): return sum(1 for d in self.docs.values() if d["owner_id"] == owner_id)
     def count_uploads_since_hours(self, hours): return len(self.docs)
 

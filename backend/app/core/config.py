@@ -10,6 +10,12 @@ class Settings:
     database_url: str = os.getenv("DATABASE_URL", "")
     redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     storage_dir: str = os.getenv("STORAGE_DIR", "./storage")
+    # S3-style storage for uploaded files (see app.storage). Leave the bucket empty to keep them on the local disk.
+    s3_bucket: str = os.getenv("STORAGE_S3_BUCKET", "")
+    s3_endpoint: str = os.getenv("STORAGE_S3_ENDPOINT", "")
+    s3_region: str = os.getenv("STORAGE_S3_REGION", "")
+    s3_access_key_id: str = os.getenv("STORAGE_S3_ACCESS_KEY_ID", "")
+    s3_secret_access_key: str = os.getenv("STORAGE_S3_SECRET_ACCESS_KEY", "")
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "50"))
     ocr_langs: str = os.getenv("OCR_LANGS", "eng")
     # A page read with low confidence is read again with these, and that reading is used if it is Bangla.

@@ -9,13 +9,14 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import List, Literal, Optional
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, StrictBool
 
-from app import auth
+from app import auth, storage
 from app.core.config import settings
 from app.db import repo
 from app.export import mushak61
@@ -53,7 +54,8 @@ def current_user(authorization: str = Header(default="")) -> int:
     """The signed-in user's id, from an `Authorization: Bearer <token>` header."""
     scheme, _, token = authorization.partition(" ")
     uid = auth.read_token(token.strip()) if scheme.lower() == "bearer" else None
-    if uid is None:
+    # A token outlives its account, so the account has to be looked up.
+    if uid is None or not repo.get_user(uid):
         raise HTTPException(401, "Please sign in again.")
     return uid
 
@@ -117,9 +119,32 @@ def login(body: Credentials, request: Request):
 @app.get("/auth/me")
 def me(uid: int = Depends(current_user)):
     user = repo.get_user(uid)
-    if not user:
-        raise HTTPException(401, "Please sign in again.")
     return {"id": user["id"], "email": user["email"]}
+
+
+class PasswordCheck(BaseModel):
+    password: str
+
+
+def _delete_files(paths: list):
+    """Files go before their records: if one cannot be removed, the person can still see it and try again."""
+    try:
+        for path in paths:
+            storage.delete(path)
+    except Exception:
+        log.exception("could not delete a stored file")
+        raise HTTPException(502, "The file could not be deleted. Try again in a minute.")
+
+
+@app.post("/auth/delete-account", status_code=204)
+def delete_account(body: PasswordCheck, uid: int = Depends(current_user)):
+    if not auth.limiter.allow(f"delete-account:{uid}", 5, 900):
+        raise _too_many()
+    user = repo.get_user_by_email(repo.get_user(uid)["email"])
+    if len(body.password) > auth.MAX_PASSWORD or not auth.verify_password(body.password, user["password_hash"]):
+        raise HTTPException(403, "That is not your password.")
+    _delete_files(repo.stored_paths(uid))
+    repo.delete_user(uid)
 
 
 # ---------------------------------------------------------------- business details
@@ -181,6 +206,14 @@ async def upload_documents(files: List[UploadFile] = File(...), uid: int = Depen
                 os.remove(stored)
             rejected.append({"filename": name, "error": str(e)})
             continue
+        try:
+            stored = storage.keep(stored)
+        except Exception:
+            log.exception("could not store an upload")
+            if os.path.exists(stored):
+                os.remove(stored)
+            rejected.append({"filename": name, "error": "The file could not be stored. Try again in a minute."})
+            continue
         dup = repo.find_by_hash(uid, h.hexdigest())
         doc = repo.create_document(uid, name, stored, file_type, mimetypes.guess_type(name)[0], size, h.hexdigest())
         repo.add_event(doc["id"], "upload", "ok", detail=f"{size} bytes")
@@ -211,6 +244,40 @@ def document_status(doc_id: int, uid: int = Depends(current_user)):
     doc["progress"] = round(doc["pages_done"] / total, 3) if total else (1.0 if doc["status"] in ("done", "needs_review") else 0.0)
     doc["events"] = repo.get_events(doc_id)
     return doc
+
+
+@app.delete("/documents/{doc_id}", status_code=204)
+def delete_document(doc_id: int, uid: int = Depends(current_user)):
+    doc = repo.get_document_for(uid, doc_id)
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    if doc["status"] == "processing":
+        raise HTTPException(409, "This document is being read. Delete it when that has finished.")
+    _delete_files([doc["stored_path"]])
+    repo.delete_document(uid, doc_id)
+
+
+# What a kept file is served as. Taken from the type found in the file, never from the name the browser sent.
+MEDIA_TYPES = {"pdf": "application/pdf", "csv": "text/csv", "xls": "application/vnd.ms-excel",
+               "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".tif": "image/tiff", ".tiff": "image/tiff"}
+
+
+@app.get("/documents/{doc_id}/file")
+def original_file(doc_id: int, uid: int = Depends(current_user)):
+    doc = repo.get_document_for(uid, doc_id)
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    try:
+        with storage.local_copy(doc["stored_path"]) as path, open(path, "rb") as f:
+            data = f.read()
+    except storage.FileMissing as e:
+        raise HTTPException(404, str(e))
+    ext = os.path.splitext(doc["stored_path"])[1].lower()
+    media = MEDIA_TYPES.get(doc["file_type"]) or IMAGE_TYPES.get(ext) or "application/octet-stream"
+    return Response(data, media_type=media, headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(doc['original_name'])}",
+        "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
 
 @app.get("/documents/{doc_id}/pages")

@@ -11,6 +11,7 @@ Pillow
 numpy
 pandas
 openpyxl
+boto3
 xlrd
 charset-normalizer
 google-genai

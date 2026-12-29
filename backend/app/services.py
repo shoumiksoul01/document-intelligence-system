@@ -5,6 +5,7 @@ flow can be tested without a database, network or model download.
 """
 import time
 
+from app import storage
 from app.extraction.embeddings import chunk_text
 from app.extraction.extractor import extract_document
 from app.processing.pipeline import process_file
@@ -40,7 +41,8 @@ def process_document(doc_id: int, store, llm, embedder=None) -> str:
                 last["n"] = done
                 store.set_progress(doc_id, done, total)
 
-        extracted = process_file(doc["stored_path"], on_progress=progress)
+        with storage.local_copy(doc["stored_path"]) as path:
+            extracted = process_file(path, on_progress=progress)
         store.save_pages(doc_id, extracted.pages)
         store.set_progress(doc_id, len(extracted.pages), len(extracted.pages))
         uses_ocr = any(p.method == "ocr" for p in extracted.pages)
@@ -82,7 +84,7 @@ def process_document(doc_id: int, store, llm, embedder=None) -> str:
         store.set_status(doc_id, final)
         return final
 
-    except ProcessingError as e:
+    except (ProcessingError, storage.FileMissing) as e:
         store.add_event(doc_id, stage, "failed", detail=str(e))
         store.set_status(doc_id, "failed", error=str(e))
         return "failed"

@@ -65,7 +65,9 @@ Open http://localhost:5173 and sign in with any email and password.
    **Needs checking** or **At risk**, with the reasons. For invoices above Tk 1 lakh, answer whether you paid through a
    bank or mobile banking. **Search** can filter by VAT credit, and **My business** downloads a month of purchases as
    Excel, in the order of the purchase columns of the Mushak 6.1 register.
-7. Failed documents have a **Try again** button, and the list has a button to retry all of them.
+7. A document can be opened in its original form (**Original file**) or removed (**Delete**). **My business** also has
+   **Delete account**, and the **Privacy** page (a draft, not reviewed by a lawyer) says what is stored and where it goes.
+8. Failed documents have a **Try again** button, and the list has a button to retry all of them.
 
 The interface also works on a phone-sized screen.
 
@@ -84,6 +86,9 @@ sees its own documents, invoices and search results; asking for someone else's r
 | GET | `/documents/{id}` | Status, progress and processing history |
 | GET | `/documents/{id}/invoices` | Extracted invoices with line items, validation errors and corrections |
 | GET | `/documents/{id}/pages` | Extracted text per page or sheet |
+| GET | `/documents/{id}/file` | Download the file as it was uploaded |
+| DELETE | `/documents/{id}` | Delete a document, its file and everything read from it (409 while it is being read) |
+| POST | `/auth/delete-account` | Delete the account and all its data; needs `{"password": ...}` |
 | POST | `/documents/{id}/reprocess` | Run a failed (or any finished) document again |
 | POST | `/documents/reprocess-failed` | Reprocess every failed document |
 | GET | `/invoices` | Keyword search and filters: `q, supplier, status, date_from, date_to, min_total, max_total, has_errors, vat` |
@@ -141,6 +146,7 @@ The dataset is synthetic with known answers: digital PDFs, clean scans, noisy sk
 - Rate limits on sign-up and login, a document cap per account and a daily upload cap
 - Upload size limit, file type checked from the contents, random file names on disk, original name never used as a path
 - All SQL uses parameters
+- Documents and accounts can be deleted; a sign-in token stops working when its account is gone
 - CORS limited to the frontend origin
 - Secrets only in `.env`, which is not committed
 
@@ -171,7 +177,8 @@ Pages are handled one at a time and the database has indexes for the searches th
 - The Mushak samples are made up, and accuracy with Gemini on them has not been measured.
 - Bangla scans often go to review because OCR misreads some digits and Latin letters.
 - Comparing documents against each other (PDF to PDF, PDF to Excel) is not built. Only duplicate detection across stored invoices exists.
-- Files are stored on a Docker volume. For production, object storage would be better. On hosts with a temporary disk,
-  uploaded files vanish on restart, so a document that was waiting then fails and needs to be uploaded again.
+- Files are stored on the server's disk unless `STORAGE_S3_BUCKET` and the related settings point to S3-compatible
+  storage (see `.env.example`). On hosts with a temporary disk, files kept on disk vanish on restart.
+- The free Gemini tier lets Google use and review what is sent. Do not use it for documents that must stay private.
 - Semantic search uses the Gemini embedding API by default (`EMBEDDINGS_PROVIDER=gemini`, 768 dims). The evaluation in
   `docs/EVALUATION.md` was measured with the earlier local MiniLM embeddings and did not test search quality.

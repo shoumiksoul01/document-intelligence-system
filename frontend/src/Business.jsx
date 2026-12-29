@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { downloadPurchaseRows, getProfile, saveProfile } from './api.js'
+import { clearSession, deleteAccount, downloadPurchaseRows, getProfile, saveProfile } from './api.js'
 import { Notice, formatBin, friendly } from './ui.jsx'
 
 function PurchaseRows() {
@@ -27,6 +27,40 @@ function PurchaseRows() {
         <button type="button" className="btn" disabled={busy} onClick={download}>{busy ? 'Making the file…' : 'Download Excel file'}</button>
       </div>
     </section>
+  )
+}
+
+function DeleteAccount() {
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!password) { setError('Type your password first.'); return }
+    if (!window.confirm('Delete your account and all your documents? This cannot be undone.')) return
+    setBusy(true); setError('')
+    try {
+      await deleteAccount(password)
+      clearSession()
+      window.location.hash = ''
+      window.dispatchEvent(new Event('session-expired'))
+    } catch (err) { setError(friendly(err)); setBusy(false) }
+  }
+
+  return (
+    <form className="sheet business" onSubmit={submit} aria-labelledby="delete-title">
+      <h2 id="delete-title">Delete your account</h2>
+      <p className="hint">Removes your account, your files and everything read from them. Download anything you need first.</p>
+      <label className="field">
+        <span>Your password</span>
+        <input type="password" value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} />
+      </label>
+      {error && <Notice>{error}</Notice>}
+      <div className="business-actions">
+        <button className="btn danger" disabled={busy}>{busy ? 'Deleting…' : 'Delete account'}</button>
+      </div>
+    </form>
   )
 }
 
@@ -78,6 +112,8 @@ export default function Business() {
         </form>
       )}
       <PurchaseRows />
+      <DeleteAccount />
+      <p><a href="#/privacy">Privacy: what is stored and where</a></p>
     </>
   )
 }
