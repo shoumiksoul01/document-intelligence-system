@@ -37,23 +37,14 @@ jobs:
         env:
           INVOICES: ${{ inputs.invoices }}
         run: python -m eval.generate_mushak --n "$INVOICES" --out /tmp/mushak
-      - name: Read them with Gemini
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ inputs.model }}
+      - name: Peek at the buyer line
         run: |
-          if [ -z "$GEMINI_API_KEY" ]; then
-            echo "::error::Add the repository secret GEMINI_API_KEY (Settings > Secrets and variables > Actions)."
-            exit 1
-          fi
-          python -m eval.run_eval full --data /tmp/mushak --name full_mushak
-      - name: Summary
-        run: |
-          set -o pipefail
-          python -m eval.summary eval/results/full_mushak.json | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: accuracy-results
-          path: backend/eval/results/full_mushak.json
-          if-no-files-found: ignore
+          tesseract --version | head -1
+          python - <<'PY'
+          from app.processing.pipeline import process_file
+          for n in ("bn_digital/mk_001.pdf", "bn_digital/mk_004.pdf", "bn_scan_noisy/mk_004.jpg"):
+              lines = process_file("/tmp/mushak/" + n).full_text.splitlines()
+              print(n)
+              for i, line in enumerate(lines[:14]):
+                  print("   ", i, ascii(line), "|", line)
+          PY
