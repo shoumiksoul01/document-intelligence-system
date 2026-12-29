@@ -146,6 +146,30 @@ const vatOf = (i) => {
   return result
 }
 const withVat = (i) => ({ ...i, vat: vatOf(i) })
+// The same sums as the server's summary, over the demo invoices.
+export const getVatSummary = (month) => {
+  const mushak = invoices.filter((i) => i.is_mushak63).map(withVat)
+  const months = [...new Set(mushak.map((i) => i.invoice_date?.slice(0, 7)).filter(Boolean))].sort().reverse()
+  const shown = mushak.filter((i) => !month || !i.invoice_date || i.invoice_date.startsWith(month))
+  const totals = Object.fromEntries(['safe', 'check', 'at_risk'].map((s) => [s, { count: 0, vat: 0 }]))
+  const due = {}
+  shown.forEach((i) => {
+    const amount = i.currency === 'BDT' ? Number(i.tax || 0) : 0
+    totals[i.vat.status].count += 1
+    totals[i.vat.status].vat += amount
+    if (i.vat.status !== 'at_risk') {
+      due[i.vat.claim_by] ??= { claim_by: i.vat.claim_by, count: 0, vat: 0 }
+      due[i.vat.claim_by].count += 1
+      due[i.vat.claim_by].vat += amount
+    }
+  })
+  const attention = shown.filter((i) => i.vat.status !== 'safe').sort((a, b) => (a.vat.status !== 'at_risk') - (b.vat.status !== 'at_risk'))
+    .map((i) => ({ id: i.id, document_id: i.document_id, supplier_name: i.supplier_name, invoice_number: i.invoice_number, invoice_date: i.invoice_date,
+      currency: i.currency, vat: i.tax, status: i.vat.status, claim_by: i.vat.claim_by, reason: i.vat.reasons[0]?.message || '',
+      more_reasons: Math.max(i.vat.reasons.length - 1, 0) }))
+  return wait({ month: month || null, months, totals, without_amount: 0,
+    deadlines: Object.values(due).sort((a, b) => a.claim_by.localeCompare(b.claim_by)), attention })
+}
 export const searchInvoices = (p = {}) => wait(invoices.filter((i) => {
   const q = (p.q || '').toLowerCase()
   if (q && ![i.invoice_number, i.supplier_name, i.customer_name].some((v) => (v || '').toLowerCase().includes(q))) return false

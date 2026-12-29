@@ -63,6 +63,7 @@ export const patchInvoice = (id, body) =>
   req(`/invoices/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 export const approveInvoice = (id) => req(`/invoices/${id}/approve`, { method: 'POST' })
 export const semanticSearch = (q) => req('/search/semantic' + qs({ q }))
+export const getVatSummary = (month) => req('/vat/summary' + qs({ month }))
 export const answerPayment = (id, paid_by_bank) =>
   req(`/invoices/${id}/payment`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paid_by_bank }) })
 // Files need the sign-in header, so they are fetched first and then handed to the browser.

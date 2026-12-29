@@ -65,9 +65,11 @@ Open http://localhost:5173 and sign in with any email and password.
    **Needs checking** or **At risk**, with the reasons. For invoices above Tk 1 lakh, answer whether you paid through a
    bank or mobile banking. **Search** can filter by VAT credit, and **My business** downloads a month of purchases as
    Excel, in the order of the purchase columns of the Mushak 6.1 register.
-7. A document can be opened in its original form (**Original file**) or removed (**Delete**). **My business** also has
+7. **VAT summary:** the VAT that is safe to claim, needs checking or is at risk, for all months or one, with the
+   claim deadlines, the invoices to look at and the same Excel download.
+8. A document can be opened in its original form (**Original file**) or removed (**Delete**). **My business** also has
    **Delete account**, and the **Privacy** page (a draft, not reviewed by a lawyer) says what is stored and where it goes.
-8. Failed documents have a **Try again** button, and the list has a button to retry all of them.
+9. Failed documents have a **Try again** button, and the list has a button to retry all of them.
 
 The interface also works on a phone-sized screen.
 
@@ -97,6 +99,7 @@ sees its own documents, invoices and search results; asking for someone else's r
 | POST | `/invoices/{id}/approve` | Mark as checked |
 | GET, PUT | `/profile` | Your company name and BIN |
 | PUT | `/invoices/{id}/payment` | Whether it was paid through a bank or mobile banking (`true`, `false` or `null`) |
+| GET | `/vat/summary?month=YYYY-MM` | VAT totals by result, claim deadlines and the invoices needing attention |
 | GET | `/export/mushak61?month=YYYY-MM` | Purchase rows for that month as an Excel file |
 | GET | `/search/semantic?q=` | Semantic search over the document text |
 | GET | `/stats` | Counts by status and invoices waiting for review |
