@@ -19,6 +19,11 @@ BANGLA_PAGE_MODE = 4  # Tesseract reads Bangla forms better as one column of mix
 BANGLA_SHARE = 0.1    # less Bangla than this in the second reading means it was an English page after all
 UNSURE_WORD = 80      # below this a number, BIN or date is worth comparing with the paper
 
+# A rough scan is full of single dark and light dots. Tesseract 5.5 drops whole Bangla lines from such a page,
+# and smoothing brings them back. A clean page reads worse smoothed, so only grainy ones are.
+GRAINY = 0.8          # clean pages score under 0.2, rough scans over 1.7
+SMOOTHING = 0.9       # radius of the Gaussian blur
+
 # A serial such as CH-২০২৬-২৭২৫ has Latin letters in front of Bangla digits. The Bangla reading turns the letters
 # into digits (07-২০২৬-২৭২৫), so the prefix of a word of this shape is read again in English.
 _MIXED_SERIAL = re.compile(r"^(?P<head>[^\s-]{1,6}?[-/]+)(?P<rest>[০-৯]+(?:[-/][০-৯]+)*)$")
@@ -32,17 +37,25 @@ class Word(NamedTuple):
 
 
 def preprocess(img: np.ndarray) -> np.ndarray:
-    """Cut out a photographed page, grayscale, upscale, deskew, even out the lighting and remove table borders from a page image.
+    """Cut out a photographed page, grayscale, upscale, deskew, even out the lighting and remove table borders from a page image. A grainy page is smoothed as well.
 
     The page stays grayscale: Tesseract reads the soft edges of letters, which matters a lot for Bangla.
     """
     img = flatten_page(img)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    grain = _grain(gray)
     h, w = gray.shape[:2]
     if max(h, w) < MIN_SIDE:
         scale = MIN_SIDE / max(h, w)
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-    return _remove_ruling_lines(_flatten_lighting(_deskew(gray)))
+    page = _remove_ruling_lines(_flatten_lighting(_deskew(gray)))
+    return cv2.GaussianBlur(page, (0, 0), SMOOTHING) if grain > GRAINY else page
+
+
+def _grain(gray: np.ndarray) -> float:
+    """How far the blank paper is, on average, from a despeckled copy of itself."""
+    paper = gray > np.median(gray) - 40    # most of a page is paper
+    return float(cv2.absdiff(gray, cv2.medianBlur(gray, 3))[paper].mean()) if paper.any() else 0.0
 
 
 def _flatten_lighting(gray: np.ndarray) -> np.ndarray:
