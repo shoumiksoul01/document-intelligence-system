@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { answerPayment, patchInvoice, approveInvoice } from './api.js'
+import SupplierMessage from './SupplierMessage.jsx'
 import { Icon, INVOICE_STATUS, Notice, Status, VatBadge, formatBin, friendly, longDate, money } from './ui.jsx'
 
 const GROUPS = [
@@ -147,6 +148,9 @@ export default function InvoiceEditor({ invoice, onChanged, setDirty, onFocusFie
               </div>
               {dirty && <small>Save or discard your changes first.</small>}
             </div>
+          )}
+          {invoice.vat.supplier_message && !dirty && (
+            <SupplierMessage key={`${invoice.id}-${invoice.updated_at}`} message={invoice.vat.supplier_message} />
           )}
           <p className="hint">{invoice.vat.status === 'safe' ? 'Passed our checks.' : 'A screening check.'} This is not tax advice.</p>
         </section>

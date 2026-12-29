@@ -136,7 +136,14 @@ const vatOf = (i) => {
   if (Number(i.total) > 100000 && i.paid_by_bank == null) reasons.push({ code: 'payment_unknown', level: 'check', field: 'paid_by_bank', message: 'Above Tk 100,000: was it paid through a bank or mobile banking?' })
   if (Number(i.total) > 100000 && i.paid_by_bank === false) reasons.push({ code: 'paid_cash', level: 'at_risk', field: 'paid_by_bank', message: 'Above Tk 100,000 and not paid through a bank or mobile banking.' })
   const status = reasons.some((r) => r.level === 'at_risk') ? 'at_risk' : reasons.length ? 'check' : 'safe'
-  return { status, reasons, claim_by: '2027-05-15', asks_payment: Number(i.total) > 100000 }
+  const result = { status, reasons, claim_by: '2027-05-15', asks_payment: Number(i.total) > 100000 }
+  if (i.review_status !== 'needs_review' && reasons.some((r) => r.code === 'buyer_bin_other')) {
+    result.supplier_message = {
+      en: `Hello,\nYour Mushak 6.3 challan ${i.invoice_number} has a different buyer BIN from ours.\nPlease send us a corrected Mushak 6.3. Thank you.`,
+      bn: `আসসালামু আলাইকুম,\nআপনাদের মূসক-৬.৩ চালান নং ${i.invoice_number}-এ ক্রেতার BIN আমাদের BIN-এর সাথে মিলছে না।\nঅনুগ্রহ করে সংশোধিত মূসক-৬.৩ পাঠাবেন। ধন্যবাদ।`,
+    }
+  }
+  return result
 }
 const withVat = (i) => ({ ...i, vat: vatOf(i) })
 export const searchInvoices = (p = {}) => wait(invoices.filter((i) => {
