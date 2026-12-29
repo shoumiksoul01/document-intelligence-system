@@ -104,17 +104,18 @@ Share of the labelled values found in the extracted text, before and after the O
 | English digital | 100.0 | 100.0 |
 | English clean scan | 67.1 | 100.0 |
 | English noisy scan | 66.5 | 100.0 |
-| Bangla digital | 63.8 | 95.6 |
-| Bangla clean scan | 0.0 | 95.6 |
-| Bangla noisy scan | 0.0 | 86.9 |
+| Bangla digital | 63.8 | 98.8 |
+| Bangla clean scan | 0.0 | 98.8 |
+| Bangla noisy scan | 0.0 | 90.0 |
 | Mixed digital | 100.0 | 97.5 |
 | Mixed clean scan | 67.5 | 97.5 |
 | Mixed noisy scan | 66.9 | 99.4 |
 
-The changes: table border lines are removed before OCR, images stay grayscale, low-confidence pages are read again with the Bangla pack, and a PDF whose Bangla text layer is in the wrong order is read by OCR.
+The changes: table border lines are removed before OCR, images stay grayscale, low-confidence pages are read again with the Bangla pack, a serial number's Latin prefix on such a page is read once more in English, and a PDF whose Bangla text layer is in the wrong order is read by OCR.
 
 - **What got worse.** Mixed digital PDFs fell from 100% to 97.5%. Their Bangla text layer is out of order, so the whole page now goes through OCR, which misreads a few values that the text layer had exactly (a supplier name, an address, a subtotal).
-- **Weakest field.** On Bangla pages the invoice number is found only 62.5 to 68.8% of the time, because Latin letters inside a Bangla page are often read as digits.
+- **Serial prefixes.** On Bangla pages `CH-` in front of Bangla digits used to come out as `07-` or `01-`, and the invoice number was found only 62.5 to 68.8% of the time. With the second English reading it is 93.8 to 100%. The samples only use `CH-`; on 28 serials drawn with seven different prefixes, 26 were read right (none before).
+- **Weakest values.** Amounts on noisy Bangla scans. Reading a doubtful amount a second time was tried and dropped: it fixed 2 or 3 words and spoiled 11 to 29 that had been right.
 - On the earlier 30-invoice set, clean scans stayed at 93.3% and noisy scans went from 92.7% to 93.3%.
 
 ### 6.2 Upper limit for the whole check (not an AI accuracy figure)
@@ -135,7 +136,20 @@ The changes: table border lines are removed before OCR, images stay grayscale, l
 
 A misread value is removed and the invoice goes to review. On these samples that never produced a false "safe", but most Bangla invoices that are fine still need a person to look at them.
 
-### 6.3 Not measured
+### 6.3 Does a person get told?
+
+A warning is raised for an invoice number, BIN or date read with low confidence (under 80 of 100), for a total that no sum can check, and for a quantity x price far above the line amount. Amounts get no confidence warning: 27% of correctly read amounts also score under 80.
+
+To measure this without Gemini, a stand-in copied whatever the OCR printed, mistakes included, on 96 scans per set. The second set uses a seed the changes were not tuned on.
+
+| | Tuning set | Unseen set |
+|---|---|---|
+| Invoices with a wrong value that were flagged | 10 of 10 | 10 of 10 |
+| Right invoices newly flagged by these warnings | 9 of 86 | 5 of 86 |
+
+The cost is those newly flagged invoices, mostly Bangla ones whose prefix had to be read twice. Ten wrong invoices per set is a small number, so this does not show that no wrong value can slip through.
+
+### 6.4 Not measured
 
 - **Gemini on these samples.** No field accuracy or VAT result accuracy has been measured with the model.
 - **The VAT rules themselves.** The tests check that the code applies the rules as written. The rules come from adviser summaries and need confirmation by a VAT professional.

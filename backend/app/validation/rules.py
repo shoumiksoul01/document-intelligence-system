@@ -1,10 +1,11 @@
 """Validation rules for extracted invoices. Pure functions: no database or network."""
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
 
-from app.extraction.normalize import norm_text
+from app.extraction.normalize import ascii_digits, norm_text
 
 TOLERANCE = Decimal("0.02")         # allowed rounding difference on a single comparison
 LOW_CONFIDENCE = 0.6
@@ -75,6 +76,10 @@ def validate_invoice(inv, existing: list = None, today: date = None) -> list:
             if not _close(expected, li.amount) and not (mushak and li.amount < expected):
                 issues.append(Issue("line_item_mismatch", "error", f"line_items[{i}]",
                                     f"Line {i}: {li.quantity} x {li.unit_price} = {expected}, but amount is {li.amount}"))
+            elif li.amount > 0 and expected > 2 * li.amount:       # more than a half-price discount: likely misread
+                issues.append(Issue("unlikely_price", "warning", f"line_items[{i}]",
+                                    f"Line {i}: {li.quantity} x {li.unit_price} = {expected}, far above the amount "
+                                    f"{li.amount}. Check the price."))
         if li.amount is not None:
             line_sum += li.amount
             line_amounts += 1
@@ -102,6 +107,12 @@ def validate_invoice(inv, existing: list = None, today: date = None) -> list:
             issues.append(Issue("total_mismatch", "error", "total",
                                 f"Line items {line_sum} + duties and tax {sd + inv.tax} = {line_sum + sd + inv.tax}, but total is {inv.total}"))
 
+    # A VAT claim rests on the total, so say so when no sum could test it.
+    lines_can_test = line_amounts and inv.tax is not None
+    if mushak and inv.total is not None and (inv.subtotal is None or inv.tax is None) and not lines_can_test:
+        issues.append(Issue("unchecked_total", "warning", "total",
+                            "The total could not be checked against the other figures. Compare it with the invoice."))
+
     # 7. duplicates
     num, sup = _norm(inv.invoice_number), _norm(inv.supplier_name)
     for other in existing or []:
@@ -122,6 +133,29 @@ def validate_invoice(inv, existing: list = None, today: date = None) -> list:
     for w in inv.warnings:
         issues.append(Issue("extraction_warning", "warning", None, w))
     return issues
+
+
+def _letters_and_digits(value) -> str:
+    return re.sub(r"[^0-9a-z]", "", ascii_digits(str(value)).lower())
+
+
+def unclear_values(inv, unsure: list) -> list:
+    """Warnings for values that no sum can test and that the scan showed unclearly.
+
+    unsure: the words with digits that OCR read with doubt. Amounts are left to the sum checks: the reading
+    confidence of an amount says little about whether it is right.
+    """
+    read = [_letters_and_digits(w) for w in unsure]
+    day = inv.invoice_date
+    looked_for = [
+        ("invoice_number", "invoice number", [_letters_and_digits(inv.invoice_number or "")]),
+        ("invoice_date", "invoice date", [f"{day:%d%m%Y}", f"{day:%Y%m%d}"] if day else []),
+        ("supplier_bin", "supplier BIN", [inv.supplier_bin or ""]),
+        ("customer_bin", "customer BIN", [inv.customer_bin or ""]),
+    ]
+    return [Issue("unclear_scan", "warning", name, f"The {label} was hard to read. Compare it with the invoice.")
+            for name, label, forms in looked_for
+            if any(len(form) >= 3 and form in word for form in forms for word in read)]
 
 
 def review_status(issues: list) -> str:

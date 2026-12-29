@@ -1,5 +1,7 @@
 """Image preprocessing and OCR (Tesseract)."""
+import re
 from functools import lru_cache
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -13,6 +15,18 @@ MIN_SIDE = 1000  # upscale small images; Tesseract works best around 300 DPI
 UNSURE_BELOW = 80     # clean English pages score 82-95, pages with Bangla on them 30-70
 BANGLA_PAGE_MODE = 4  # Tesseract reads Bangla forms better as one column of mixed text sizes than as one block
 BANGLA_SHARE = 0.1    # less Bangla than this in the second reading means it was an English page after all
+UNSURE_WORD = 80      # below this a number, BIN or date is worth comparing with the paper
+
+# A serial such as CH-২০২৬-২৭২৫ has Latin letters in front of Bangla digits. The Bangla reading turns the letters
+# into digits (07-২০২৬-২৭২৫), so the prefix of a word of this shape is read again in English.
+_MIXED_SERIAL = re.compile(r"^(?P<head>[^\s-]{1,6}?[-/]+)(?P<rest>[০-৯]+(?:[-/][০-৯]+)*)$")
+_LATIN_PREFIX = re.compile(r"^([A-Z]{2,6}[-/])")    # with its separator, which may have been misread as well
+
+
+class Word(NamedTuple):
+    text: str
+    confidence: float
+    box: tuple  # left, top, width, height in the prepared image
 
 
 def preprocess(img: np.ndarray) -> np.ndarray:
@@ -66,12 +80,13 @@ def _deskew(gray: np.ndarray) -> np.ndarray:
 def ocr_array(img: np.ndarray, page_number: int = 1) -> PageResult:
     """OCR a BGR/gray numpy image. Returns text and mean word confidence (0-100)."""
     prepared = preprocess(img)
-    text, mean_conf = _read(prepared, settings.ocr_langs)
+    text, mean_conf, words = _read(prepared, settings.ocr_langs)
     # Reading English pages with the Bangla pack too loses some accuracy, so only pages that need it get it.
     if mean_conf < UNSURE_BELOW and _can_read(settings.ocr_bangla_langs):
-        second_text, second_conf = _read(prepared, settings.ocr_bangla_langs, BANGLA_PAGE_MODE)
+        second_text, second_conf, second_words = _read(prepared, settings.ocr_bangla_langs, BANGLA_PAGE_MODE)
         if _bangla_share(second_text) >= BANGLA_SHARE:
-            text, mean_conf = second_text, second_conf
+            text, words = _repair_serials(prepared, second_text, second_words)
+            mean_conf = second_conf
 
     warnings = []
     if not text:
@@ -79,11 +94,12 @@ def ocr_array(img: np.ndarray, page_number: int = 1) -> PageResult:
     elif mean_conf < 60:
         warnings.append(f"Low OCR confidence ({mean_conf})")
     return PageResult(page_number=page_number, text=text, method="ocr",
-                      ocr_confidence=mean_conf, warnings=warnings)
+                      ocr_confidence=mean_conf, warnings=warnings,
+                      unsure=[w.text for w in words if w.confidence < UNSURE_WORD and any(c.isdigit() for c in w.text)])
 
 
 def _read(prepared: np.ndarray, lang: str, page_mode: int = 6) -> tuple:
-    """One Tesseract pass. Returns (text with one line per printed line, mean word confidence)."""
+    """One Tesseract pass. Returns (text with one line per printed line, mean word confidence, words)."""
     try:
         data = pytesseract.image_to_data(
             prepared, lang=lang, config=f"--psm {page_mode}", output_type=pytesseract.Output.DICT
@@ -91,7 +107,7 @@ def _read(prepared: np.ndarray, lang: str, page_mode: int = 6) -> tuple:
     except pytesseract.TesseractError as e:
         raise ProcessingError(f"OCR failed: {e}")
 
-    confs, lines = [], {}
+    words, lines = [], {}
     for i, word in enumerate(data["text"]):
         word = word.strip()
         conf = float(data["conf"][i])
@@ -99,10 +115,36 @@ def _read(prepared: np.ndarray, lang: str, page_mode: int = 6) -> tuple:
             continue
         key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
         lines.setdefault(key, []).append(word)
-        confs.append(conf)
+        words.append(Word(word, conf, tuple(data[k][i] for k in ("left", "top", "width", "height"))))
 
     text = "\n".join(" ".join(ws) for _, ws in sorted(lines.items()))
-    return text, round(sum(confs) / len(confs), 1) if confs else 0.0
+    mean = round(sum(w.confidence for w in words) / len(words), 1) if words else 0.0
+    return text, mean, words
+
+
+def _read_word(prepared: np.ndarray, box: tuple, lang: str) -> str:
+    """Read the piece of the page inside one word's box, as a single line."""
+    left, top, width, height = box
+    crop = prepared[max(0, top - 8):top + height + 8, max(0, left - 8):left + width + 8]
+    try:
+        return pytesseract.image_to_string(crop, lang=lang, config="--psm 7").strip()
+    except pytesseract.TesseractError:
+        return ""  # the first reading stands
+
+
+def _repair_serials(prepared: np.ndarray, text: str, words: list) -> tuple:
+    """Returns the text and the words with each mixed serial's prefix put right."""
+    words = list(words)
+    for i, word in enumerate(words):
+        m = _MIXED_SERIAL.match(word.text)
+        # A head of Bangla characters and one separator (২০২৬/, ঢাকা-) was read by the right pack already.
+        if not m or all("\u0980" <= c <= "\u09ff" for c in m["head"][:-1]):
+            continue
+        english = _LATIN_PREFIX.match(_read_word(prepared, word.box, settings.ocr_langs))
+        if english:
+            words[i] = word._replace(text=english[1] + m["rest"])
+            text = text.replace(word.text, words[i].text)
+    return text, words
 
 
 @lru_cache(maxsize=1)

@@ -21,12 +21,13 @@
    "line_item_recall_pct": 100.0,
    "line_item_f1_pct": 100.0,
    "invoices_with_any_wrong_field": 0,
+   "right_invoices_sent_to_review_pct": 0.0,
    "wrong_invoices_sent_to_review_pct": 0.0,
    "time": {
-    "mean_s": 0.02,
-    "p50_s": 0.02,
-    "p95_s": 0.05,
-    "total_s": 0.4
+    "mean_s": 0.04,
+    "p50_s": 0.04,
+    "p95_s": 0.06,
+    "total_s": 0.7
    },
    "mushak_field_accuracy_pct": {
     "supplier_bin": 100.0,
@@ -60,12 +61,13 @@
    "line_item_recall_pct": 100.0,
    "line_item_f1_pct": 100.0,
    "invoices_with_any_wrong_field": 0,
+   "right_invoices_sent_to_review_pct": 12.5,
    "wrong_invoices_sent_to_review_pct": 0.0,
    "time": {
-    "mean_s": 0.61,
-    "p50_s": 0.62,
-    "p95_s": 0.74,
-    "total_s": 9.8
+    "mean_s": 0.92,
+    "p50_s": 0.89,
+    "p95_s": 1.18,
+    "total_s": 14.7
    },
    "mushak_field_accuracy_pct": {
     "supplier_bin": 93.8,
@@ -99,12 +101,13 @@
    "line_item_recall_pct": 100.0,
    "line_item_f1_pct": 100.0,
    "invoices_with_any_wrong_field": 0,
+   "right_invoices_sent_to_review_pct": 0.0,
    "wrong_invoices_sent_to_review_pct": 0.0,
    "time": {
-    "mean_s": 0.56,
-    "p50_s": 0.56,
-    "p95_s": 0.68,
-    "total_s": 8.9
+    "mean_s": 0.8,
+    "p50_s": 0.79,
+    "p95_s": 1.02,
+    "total_s": 12.7
    },
    "mushak_field_accuracy_pct": {
     "supplier_bin": 100.0,
@@ -124,7 +127,7 @@
    "success_rate_pct": 100.0,
    "failure_rate_pct": 0.0,
    "field_accuracy_pct": {
-    "invoice_number": 62.5,
+    "invoice_number": 93.8,
     "invoice_date": 100.0,
     "supplier_name": 100.0,
     "customer_name": 93.8,
@@ -133,17 +136,18 @@
     "total": 100.0,
     "currency": 100.0
    },
-   "overall_field_accuracy_pct": 94.5,
+   "overall_field_accuracy_pct": 98.4,
    "line_item_precision_pct": 97.6,
    "line_item_recall_pct": 97.6,
    "line_item_f1_pct": 97.6,
-   "invoices_with_any_wrong_field": 7,
+   "invoices_with_any_wrong_field": 2,
+   "right_invoices_sent_to_review_pct": 64.3,
    "wrong_invoices_sent_to_review_pct": 100.0,
    "time": {
-    "mean_s": 1.44,
-    "p50_s": 1.45,
-    "p95_s": 1.67,
-    "total_s": 23.1
+    "mean_s": 2.14,
+    "p50_s": 2.14,
+    "p95_s": 2.63,
+    "total_s": 34.3
    },
    "mushak_field_accuracy_pct": {
     "supplier_bin": 100.0,
@@ -163,7 +167,7 @@
    "success_rate_pct": 100.0,
    "failure_rate_pct": 0.0,
    "field_accuracy_pct": {
-    "invoice_number": 62.5,
+    "invoice_number": 93.8,
     "invoice_date": 100.0,
     "supplier_name": 100.0,
     "customer_name": 93.8,
@@ -172,17 +176,18 @@
     "total": 100.0,
     "currency": 100.0
    },
-   "overall_field_accuracy_pct": 94.5,
+   "overall_field_accuracy_pct": 98.4,
    "line_item_precision_pct": 97.6,
    "line_item_recall_pct": 97.6,
    "line_item_f1_pct": 97.6,
-   "invoices_with_any_wrong_field": 7,
+   "invoices_with_any_wrong_field": 2,
+   "right_invoices_sent_to_review_pct": 64.3,
    "wrong_invoices_sent_to_review_pct": 100.0,
    "time": {
-    "mean_s": 1.38,
-    "p50_s": 1.36,
-    "p95_s": 1.48,
-    "total_s": 22.0
+    "mean_s": 2.0,
+    "p50_s": 2.07,
+    "p95_s": 2.48,
+    "total_s": 32.0
    },
    "mushak_field_accuracy_pct": {
     "supplier_bin": 100.0,
@@ -202,7 +207,7 @@
    "success_rate_pct": 100.0,
    "failure_rate_pct": 0.0,
    "field_accuracy_pct": {
-    "invoice_number": 68.8,
+    "invoice_number": 100.0,
     "invoice_date": 100.0,
     "supplier_name": 93.8,
     "customer_name": 100.0,
@@ -211,17 +216,18 @@
     "total": 62.5,
     "currency": 100.0
    },
-   "overall_field_accuracy_pct": 83.6,
+   "overall_field_accuracy_pct": 87.5,
    "line_item_precision_pct": 100.0,
    "line_item_recall_pct": 100.0,
    "line_item_f1_pct": 100.0,
-   "invoices_with_any_wrong_field": 12,
+   "invoices_with_any_wrong_field": 10,
+   "right_invoices_sent_to_review_pct": 66.7,
    "wrong_invoices_sent_to_review_pct": 100.0,
    "time": {
-    "mean_s": 1.34,
-    "p50_s": 1.34,
-    "p95_s": 1.53,
-    "total_s": 21.5
+    "mean_s": 2.03,
+    "p50_s": 2.01,
+    "p95_s": 2.32,
+    "total_s": 32.5
    },
    "mushak_field_accuracy_pct": {
     "supplier_bin": 100.0,
@@ -255,12 +261,13 @@
    "line_item_recall_pct": 100.0,
    "line_item_f1_pct": 100.0,
    "invoices_with_any_wrong_field": 2,
+   "right_invoices_sent_to_review_pct": 7.1,
    "wrong_invoices_sent_to_review_pct": 100.0,
    "time": {
-    "mean_s": 1.37,
-    "p50_s": 1.39,
-    "p95_s": 1.58,
-    "total_s": 21.9
+    "mean_s": 1.91,
+    "p50_s": 1.93,
+    "p95_s": 2.15,
+    "total_s": 30.6
    },
    "mushak_field_accuracy_pct": {
     "supplier_bin": 100.0,
@@ -294,12 +301,13 @@
    "line_item_recall_pct": 100.0,
    "line_item_f1_pct": 100.0,
    "invoices_with_any_wrong_field": 2,
+   "right_invoices_sent_to_review_pct": 7.1,
    "wrong_invoices_sent_to_review_pct": 100.0,
    "time": {
-    "mean_s": 1.28,
-    "p50_s": 1.29,
-    "p95_s": 1.58,
-    "total_s": 20.5
+    "mean_s": 1.88,
+    "p50_s": 1.9,
+    "p95_s": 2.21,
+    "total_s": 30.1
    },
    "mushak_field_accuracy_pct": {
     "supplier_bin": 100.0,
@@ -333,12 +341,13 @@
    "line_item_recall_pct": 100.0,
    "line_item_f1_pct": 100.0,
    "invoices_with_any_wrong_field": 1,
+   "right_invoices_sent_to_review_pct": 6.7,
    "wrong_invoices_sent_to_review_pct": 100.0,
    "time": {
-    "mean_s": 1.28,
-    "p50_s": 1.28,
-    "p95_s": 1.68,
-    "total_s": 20.5
+    "mean_s": 1.85,
+    "p50_s": 1.85,
+    "p95_s": 2.21,
+    "total_s": 29.6
    },
    "mushak_field_accuracy_pct": {
     "supplier_bin": 100.0,

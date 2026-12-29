@@ -14,6 +14,7 @@ class PageResult:
     label: Optional[str] = None           # sheet name
     ocr_confidence: Optional[float] = None
     warnings: list = field(default_factory=list)
+    unsure: list = field(default_factory=list)   # words with digits that OCR read with doubt
 
 
 @dataclass
